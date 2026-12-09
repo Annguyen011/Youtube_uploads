@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Credentials & bí mật — không commit lên git!
+config/client_secrets.json
+config/token.json
+config/ai.json
+
+# Trạng thái lịch và video tạm
+jobs/*.json
+uploads/
+*.log
+
+# File tạm của VS Code Code Runner
+tempCodeRunnerFile.py

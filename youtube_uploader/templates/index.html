@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not authed %}
+  <div class="card hero">
+    <h1>🎬 Upload video lên YouTube một cách dễ dàng</h1>
+    <p>
+      Kết nối tài khoản YouTube, chọn video, nhập tiêu đề & mô tả,
+      và <strong>đặt lịch đăng</strong> — tất cả qua giao diện trình duyệt.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('setup') }}">
+        ⚙️ Bắt đầu: Thiết lập kết nối
+      </a>
+    </div>
+    <p class="muted small mt-1">
+      Cần làm 3 bước nhỏ một lần (tải file từ Google Cloud, dán vào web, đăng nhập).
+      App sẽ hướng dẫn bạn ngay trên giao diện.
+    </p>
+  </div>
+{% else %}
+  <div class="card row channel-hero">
+    <div class="col">
+      <h2>👋 Xin chào, {{ channel.title }}</h2>
+      <p class="muted">
+        Kênh đã có <strong>{{ channel.videoCount }}</strong> video.
+        {% if channel.id %} • ID kênh: <code>{{ channel.id }}</code>{% endif %}
+      </p>
+      <p class="muted small">
+        Mọi video upload đều đăng lên kênh đang kết nối ở trên.
+        Nếu bạn có nhiều kênh, bấm "Đổi kênh" để chọn đúng kênh.
+      </p>
+    </div>
+    <div class="col right">
+      <a class="btn btn-primary btn-lg" href="{{ url_for('upload') }}">⬆️ Upload video mới</a>
+      <a class="btn btn-outline" href="{{ url_for('login_start', switch=1) }}">🔄 Đổi kênh / đăng nhập lại</a>
+    </div>
+  </div>
+
+  {% if jobs %}
+  <div class="card">
+    <h3>📆 Lịch upload cục bộ</h3>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>Tiêu đề</th><th>Thời gian</th><th>Trạng thái</th></tr>
+        </thead>
+        <tbody>
+          {% for j in jobs %}
+          <tr>
+            <td>{{ j.meta.title }}</td>
+            <td>{{ j.run_at }}</td>
+            <td><span class="badge badge-{{ j.status }}">{{ j.status }}</span>
+                {% if j.error %}<div class="error small">{{ j.error }}</div>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+{% endif %}
+{% endblock %}

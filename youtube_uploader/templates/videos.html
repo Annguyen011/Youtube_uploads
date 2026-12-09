@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Video của tôi{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="section-title">
+    <span>Video của kênh</span>
+    <a class="btn btn-outline btn-sm" href="{{ url_for('index') }}">← Trang chủ</a>
+  </div>
+  <p class="muted small">
+    Hiển thị tối đa 200 video gần nhất, gồm video công khai, không công khai,
+    riêng tư và đã lên lịch. Xóa video là thao tác vĩnh viễn trên YouTube.
+  </p>
+
+  {% if error %}
+  <div class="flash flash-error">Không tải được danh sách video: {{ error }}</div>
+  {% elif videos %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr><th>Video</th><th>Trạng thái</th><th>Thời gian</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for video in videos|reverse %}
+        <tr>
+          <td><a href="{{ video.url }}" target="_blank" rel="noopener">{{ video.title }}</a></td>
+          <td>
+            <span class="badge badge-{{ 'scheduled' if video.status == 'scheduled' else ('private' if video.status == 'private' else 'done') }}">
+              {{ {'posted': 'Đã đăng', 'scheduled': 'Đã đặt lịch', 'private': 'Riêng tư'}[video.status] }}
+            </span>
+          </td>
+          <td>{{ video.time }}</td>
+          <td>
+            <form method="post" action="{{ url_for('channel_video_delete', video_id=video.id) }}"
+                  onsubmit="return confirm('Xóa vĩnh viễn video này khỏi YouTube?');">
+              <button type="submit" class="btn btn-danger btn-sm">Xóa video</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Kênh chưa có video nào trong danh sách tải lên.</p>
+  {% endif %}
+</div>
+{% endblock %}

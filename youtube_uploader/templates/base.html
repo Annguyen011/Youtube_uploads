@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Upload & Lập lịch YouTube{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <nav class="navbar">
+    <a class="brand" href="{{ url_for('index') }}">YT Uploader</a>
+    <div class="nav-links">
+      <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' }}">Trang chủ</a>
+      <a href="{{ url_for('setup') }}" class="{{ 'active' if request.endpoint == 'setup' }}">Thiết lập</a>
+      {% if yt_upload and yt_upload.is_authenticated() %}
+        <a href="{{ url_for('upload') }}" class="{{ 'active' if request.endpoint == 'upload' }}">Upload video</a>
+        <a href="{{ url_for('channel_videos_page') }}" class="{{ 'active' if request.endpoint in ('channel_videos_page', 'channel_video_delete') }}">Video của tôi</a>
+        <a href="{{ url_for('progress_list') }}" class="{{ 'active' if request.endpoint in ('progress_list', 'batch_detail') }}">Tiến trình</a>
+        <a href="{{ url_for('jobs_list') }}" class="{{ 'active' if request.endpoint == 'jobs_list' }}">Lịch upload</a>
+        <a href="{{ url_for('logout') }}" class="btn-outline">Đăng xuất</a>
+      {% endif %}
+    </div>
+  </nav>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-area">
+          {% for category, msg in messages %}
+            <div class="flash flash-{{ category }}">{{ msg | safe }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <p>Chạy local tại máy bạn. Hướng dẫn chi tiết trong README.</p>
+  </footer>
+</body>
+</html>

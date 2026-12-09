@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Tiến trình upload{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>📊 Tiến trình upload</h2>
+  {% if batches %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>Thời gian</th><th>Tổng</th><th>Thành công</th>
+          <th>Lỗi</th><th>Bỏ qua</th><th>Tiến trình</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for b in batches %}
+        <tr>
+          <td>{{ b.created_at.replace('T', ' ') if b.created_at else '—' }}</td>
+          <td>{{ b.total }}</td>
+          <td>{{ b.ok }}</td>
+          <td>{{ b.fail }}</td>
+          <td>{{ b.skipped }}</td>
+          <td>
+            <div class="mini-bar"><span style="width: {{ b.overall_pct }}%"></span></div>
+            <span class="muted small">
+              {{ b.overall_pct }}% •
+              <span class="badge badge-{{ b.status }}">{{ 'Hoàn tất' if b.done else 'Đang chạy' }}</span>
+            </span>
+          </td>
+          <td><a href="{{ url_for('batch_detail', batch_id=b.id) }}">Chi tiết</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Chưa có phiên upload nào. <a href="{{ url_for('upload') }}">Upload video</a>.</p>
+  {% endif %}
+</div>
+{% if batches and (batches | rejectattr('done') | list | length) %}
+<script>setTimeout(function () { window.location.reload(); }, 3000);</script>
+{% endif %}
+{% endblock %}

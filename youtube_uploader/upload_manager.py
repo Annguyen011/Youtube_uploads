@@ -1,0 +1,363 @@
+"""Hàng đợi upload nhiều video chạy nền.
+
+- Nhận một batch gồm nhiều video, xử lý SONG SONG có giới hạn
+  (config.UPLOAD_CONCURRENCY) để đăng 100-200 video một lúc vẫn ổn.
+- Trả về ngay cho trình duyệt (không giữ request HTTP quá lâu).
+- Theo dõi tiến trình từng video + toàn batch để hiển thị realtime.
+- Áp dụng tùy chọn upload: chỉ đăng Short/Long, tự xóa file tạm.
+- Lưu trạng thái batch ra jobs/batches/*.json để xem lại sau khi restart.
+"""
+import copy
+import json
+import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+
+import app_settings
+import config
+import media_probe
+import yt_upload
+from scheduler import scheduler
+
+_lock = threading.Lock()
+_save_lock = threading.Lock()
+_batches = {}
+_executor = None
+_executor_lock = threading.Lock()
+_loaded = False
+
+_FINISHED = ("done", "error", "skipped")
+
+
+def cleanup_upload(path: str) -> None:
+    """Xóa file video tạm và thư mục rỗng chứa nó (nếu có)."""
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+        parent = os.path.dirname(path)
+        if os.path.isdir(parent) and not os.listdir(parent):
+            os.rmdir(parent)
+    except OSError:
+        pass
+
+
+def _get_executor() -> ThreadPoolExecutor:
+    global _executor
+    with _executor_lock:
+        if _executor is None:
+            workers = max(1, int(getattr(config, "UPLOAD_CONCURRENCY", 3)))
+            _executor = ThreadPoolExecutor(
+                max_workers=workers, thread_name_prefix="upload"
+            )
+        return _executor
+
+
+# ---------------------------------------------------------------------------
+# Lưu / đọc batch
+# ---------------------------------------------------------------------------
+def _batch_file(batch_id: str) -> str:
+    return os.path.join(config.BATCH_DIR, f"{batch_id}.json")
+
+
+def _save_batch(batch: dict) -> None:
+    """Ghi trạng thái batch ra đĩa (an toàn khi nhiều thread cùng ghi)."""
+    with _save_lock:
+        # Luôn ghi bản mới nhất trong bộ nhớ để tránh ghi đè bằng snapshot cũ.
+        with _lock:
+            fresh = _batches.get(batch.get("id"))
+            snap = copy.deepcopy(fresh) if fresh else batch
+        try:
+            os.makedirs(config.BATCH_DIR, exist_ok=True)
+            final = _batch_file(snap["id"])
+            tmp = f"{final}.{threading.get_ident()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(snap, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, final)
+        except OSError:
+            pass
+
+
+def _prune_batches(keep: int = 60) -> None:
+    try:
+        files = [f for f in os.listdir(config.BATCH_DIR) if f.endswith(".json")]
+    except OSError:
+        return
+    if len(files) <= keep:
+        return
+    files.sort(key=lambda f: os.path.getmtime(os.path.join(config.BATCH_DIR, f)))
+    for f in files[: len(files) - keep]:
+        try:
+            os.remove(os.path.join(config.BATCH_DIR, f))
+        except OSError:
+            pass
+
+
+def init() -> None:
+    """Nạp lại các batch đã lưu; đánh dấu batch dở dang bị gián đoạn."""
+    global _loaded
+    with _lock:
+        if _loaded:
+            return
+        _loaded = True
+    try:
+        names = [f for f in os.listdir(config.BATCH_DIR) if f.endswith(".json")]
+    except OSError:
+        return
+    for name in names:
+        try:
+            with open(os.path.join(config.BATCH_DIR, name), "r",
+                      encoding="utf-8") as f:
+                batch = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(batch, dict) or "id" not in batch:
+            continue
+        changed = False
+        for item in batch.get("items", []):
+            if item.get("status") in ("pending", "uploading"):
+                item["status"] = "error"
+                item["error"] = "Ứng dụng bị dừng khi đang xử lý video này."
+                changed = True
+        _recompute(batch)
+        if changed:
+            _save_batch(batch)
+        with _lock:
+            _batches[batch["id"]] = batch
+
+
+# ---------------------------------------------------------------------------
+# Tính tiến trình
+# ---------------------------------------------------------------------------
+def _recompute(batch: dict) -> dict:
+    total = batch.get("total") or 1
+    finished = 0
+    frac = 0.0
+    ok = fail = skipped = 0
+    for item in batch["items"]:
+        status = item.get("status", "pending")
+        if status == "done":
+            ok += 1
+            finished += 1
+        elif status == "error":
+            fail += 1
+            finished += 1
+        elif status == "skipped":
+            skipped += 1
+            finished += 1
+        elif status == "uploading":
+            frac += (item.get("pct") or 0) / 100.0
+    batch["ok"] = ok
+    batch["fail"] = fail
+    batch["skipped"] = skipped
+    batch["completed"] = finished
+    batch["overall_pct"] = min(100.0, (finished + frac) / total * 100.0)
+    batch["done"] = finished >= batch.get("total", 0)
+    batch["status"] = "done" if batch["done"] else "running"
+    return batch
+
+
+# ---------------------------------------------------------------------------
+# Xử lý từng video
+# ---------------------------------------------------------------------------
+def _process_item(batch_id: str, idx: int) -> None:
+    halt_reason = None
+    with _lock:
+        batch = _batches.get(batch_id)
+        if not batch:
+            return
+        item = batch["items"][idx]
+        if item.get("status") in _FINISHED:
+            return
+        halt_reason = batch.get("halt_reason")
+        if not halt_reason:
+            item["status"] = "uploading"
+            item["pct"] = 0
+            mode = batch.get("mode", "now")
+            options = dict(batch.get("options") or {})
+            snapshot = copy.deepcopy(item)
+
+    if halt_reason:
+        _finish_item(
+            batch_id,
+            idx,
+            "skipped",
+            error="Không thử đăng vì batch đã dừng sau khi YouTube báo chạm "
+                  "giới hạn upload. Hãy thử lại sau.",
+        )
+        return
+
+    path = snapshot["path"]
+    meta = snapshot.get("meta") or {}
+    upload_filter = options.get("filter", "all")
+    delete_after = bool(options.get("delete_after"))
+
+    def on_progress(pct, _bid=batch_id, _idx=idx):
+        with _lock:
+            b = _batches.get(_bid)
+            if not b:
+                return
+            it = b["items"][_idx]
+            it["pct"] = pct
+            _recompute(b)
+
+    try:
+        # Lọc theo tùy chọn "chỉ đăng Short / chỉ đăng video Long".
+        # Video bị bỏ qua KHÔNG được upload nên KHÔNG xóa file.
+        if upload_filter != "all":
+            probe = media_probe.probe_video(path)
+            kind = probe.get("kind")
+            if kind != upload_filter:
+                want = "Short" if upload_filter == "short" else "video Long"
+                got = app_settings.kind_label(kind)
+                _finish_item(batch_id, idx, "skipped",
+                             error=f"Bỏ qua — đang chỉ đăng {want}, "
+                                   f"video này là {got}.")
+                return
+
+        if mode == "local":
+            if not snapshot.get("schedule"):
+                raise yt_upload.YouTubeError("Thiếu ngày giờ đăng cho video này.")
+            scheduler.add_job(path, snapshot["schedule"], meta)
+            _finish_item(batch_id, idx, "done")
+        else:
+            publish_at = snapshot.get("schedule") if mode == "yt" else None
+            if mode == "yt" and not publish_at:
+                raise yt_upload.YouTubeError("Thiếu ngày giờ đăng cho video này.")
+            vid, url = yt_upload.upload_video(
+                path,
+                meta.get("title", ""),
+                meta.get("description", ""),
+                meta.get("tags", []),
+                meta.get("privacy", "public"),
+                publish_at=publish_at,
+                progress_cb=on_progress,
+            )
+            if delete_after:
+                cleanup_upload(path)
+            _finish_item(batch_id, idx, "done", url=url)
+    except yt_upload.UploadLimitExceeded as exc:
+        with _lock:
+            batch = _batches.get(batch_id)
+            if batch:
+                batch["halt_reason"] = str(exc)
+        _finish_item(batch_id, idx, "error", error=str(exc))
+    except Exception as exc:  # noqa: BLE001 - giữ lỗi để người dùng xem
+        _finish_item(batch_id, idx, "error", error=str(exc))
+
+
+def _finish_item(batch_id: str, idx: int, status: str,
+                 error=None, url=None) -> None:
+    with _lock:
+        batch = _batches.get(batch_id)
+        if not batch:
+            return
+        item = batch["items"][idx]
+        item["status"] = status
+        if status == "done":
+            item["pct"] = 100
+        if error is not None:
+            item["error"] = error
+        if url:
+            item["url"] = url
+        _recompute(batch)
+        snapshot = copy.deepcopy(batch)
+    _save_batch(snapshot)
+
+
+# ---------------------------------------------------------------------------
+# API công khai
+# ---------------------------------------------------------------------------
+def create_batch(items: list, mode: str, options: dict = None) -> str:
+    """Tạo batch và bắt đầu xử lý nền. items: danh sách dict video."""
+    init()
+    batch_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
+    batch = {
+        "id": batch_id,
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "status": "running",
+        "done": False,
+        "mode": mode,
+        "total": len(items),
+        "completed": 0,
+        "overall_pct": 0.0,
+        "ok": 0,
+        "fail": 0,
+        "skipped": 0,
+        "options": options or {},
+        "items": items,
+    }
+    _recompute(batch)
+    with _lock:
+        _batches[batch_id] = batch
+    _save_batch(copy.deepcopy(batch))
+    _prune_batches()
+
+    executor = _get_executor()
+    for idx in range(len(items)):
+        executor.submit(_process_item, batch_id, idx)
+    return batch_id
+
+
+def batch_progress(batch_id: str):
+    """Trả về tiến trình gọn để hiển thị realtime (lightweight)."""
+    init()
+    with _lock:
+        batch = _batches.get(batch_id)
+        if not batch:
+            return None
+        return {
+            "id": batch["id"],
+            "status": batch["status"],
+            "done": batch.get("done", False),
+            "mode": batch.get("mode", "now"),
+            "created_at": batch.get("created_at"),
+            "total": batch.get("total", 0),
+            "completed": batch.get("completed", 0),
+            "ok": batch.get("ok", 0),
+            "fail": batch.get("fail", 0),
+            "skipped": batch.get("skipped", 0),
+            "overall_pct": round(batch.get("overall_pct", 0.0), 1),
+            "files": [
+                {
+                    "name": it.get("filename", ""),
+                    "title": it.get("title", ""),
+                    "status": it.get("status", "pending"),
+                    "pct": it.get("pct", 0),
+                    "error": it.get("error"),
+                    "url": it.get("url"),
+                }
+                for it in batch.get("items", [])
+            ],
+        }
+
+
+def get_batch(batch_id: str):
+    """Trả về bản đầy đủ của batch (cho trang chi tiết)."""
+    init()
+    with _lock:
+        batch = _batches.get(batch_id)
+        return copy.deepcopy(batch) if batch else None
+
+
+def list_batches(limit: int = 50) -> list:
+    """Danh sách batch gần nhất (mới nhất trước)."""
+    init()
+    with _lock:
+        batches = [copy.deepcopy(b) for b in _batches.values()]
+    batches.sort(key=lambda b: b.get("created_at", ""), reverse=True)
+    return [
+        {
+            "id": b["id"],
+            "created_at": b.get("created_at"),
+            "status": b.get("status", "done"),
+            "mode": b.get("mode", "now"),
+            "total": b.get("total", 0),
+            "ok": b.get("ok", 0),
+            "fail": b.get("fail", 0),
+            "skipped": b.get("skipped", 0),
+            "overall_pct": round(b.get("overall_pct", 0.0), 1),
+            "done": b.get("done", False),
+        }
+        for b in batches[:limit]
+    ]

@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}Chi tiết upload{% endblock %}
+{% block content %}
+{% set LABELS = {'pending': 'Chờ', 'uploading': 'Đang tải',
+                 'done': 'Xong', 'error': 'Lỗi', 'skipped': 'Bỏ qua'} %}
+{% set MODES = {'now': 'Đăng ngay', 'yt': 'Lịch YouTube',
+                'local': 'Lịch cục bộ'} %}
+<div class="card">
+  <div class="muted small" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+    <a href="{{ url_for('progress_list') }}">← Danh sách phiên</a>
+    <span>
+      Bắt đầu: {{ batch.created_at.replace('T', ' ') if batch.created_at else '—' }}
+      • {{ MODES.get(batch.mode, batch.mode) }}
+    </span>
+  </div>
+  <h2 style="margin-top:8px;">Phiên #{{ batch.id }}</h2>
+  {% if batch.mode == 'local' %}
+  <div class="tip-box">
+    Đây là lịch cục bộ: video mới được xếp vào hàng đợi, chưa upload lên YouTube.
+    Ứng dụng cần tiếp tục chạy đến giờ đã đặt. Theo dõi tại <a href="{{ url_for('jobs_list') }}">Lịch upload</a>.
+  </div>
+  {% endif %}
+
+  <div class="batch-summary">
+    <div class="batch-stat"><div class="n" id="stat-total">{{ batch.total }}</div><div class="l">Tổng video</div></div>
+    <div class="batch-stat"><div class="n" id="stat-ok">{{ batch.ok }}</div><div class="l">Thành công</div></div>
+    <div class="batch-stat"><div class="n" id="stat-fail">{{ batch.fail }}</div><div class="l">Lỗi</div></div>
+    <div class="batch-stat"><div class="n" id="stat-skipped">{{ batch.skipped }}</div><div class="l">Bỏ qua</div></div>
+    <div class="batch-stat">
+      <div class="n" id="stat-pct">{{ batch.overall_pct }}%</div>
+      <div class="l">Tiến trình chung</div>
+      <div class="mini-bar" style="margin-top:8px;"><span id="stat-bar" style="width: {{ batch.overall_pct }}%"></span></div>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th>#</th><th>Tệp</th><th>Tiêu đề</th>
+          <th>Trạng thái</th><th>Tiến trình</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="batch-rows">
+        {% for it in batch['items'] %}
+        <tr data-idx="{{ loop.index0 }}">
+          <td class="muted">{{ loop.index }}</td>
+          <td>{{ it.filename }}</td>
+          <td>{{ it.title }}</td>
+          <td class="cell-status">
+            <span class="badge badge-{{ it.status }}">{{ LABELS.get(it.status, it.status) }}</span>
+            {% if it.error %}<div class="error small">{{ it.error }}</div>{% endif %}
+          </td>
+          <td class="cell-progress">
+            <div class="mini-bar"><span style="width: {{ it.pct or 0 }}%"></span></div>
+          </td>
+          <td class="cell-link">
+            {% if it.url %}<a href="{{ it.url }}" target="_blank">Xem</a>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if not batch.done %}
+<script>
+  (function () {
+    const batchId = {{ batch.id | tojson }};
+    const rows = document.querySelectorAll('#batch-rows tr');
+    const LABELS = { pending: 'Chờ', uploading: 'Đang tải', done: 'Xong',
+                     error: 'Lỗi', skipped: 'Bỏ qua' };
+
+    function setText(id, value) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = value;
+    }
+
+    async function tick() {
+      try {
+        const res = await fetch('/upload-progress/' + encodeURIComponent(batchId),
+                                { cache: 'no-store' });
+        if (!res.ok) { setTimeout(tick, 3000); return; }
+        const data = await res.json();
+        (data.files || []).forEach(function (f, i) {
+          const tr = rows[i];
+          if (!tr) return;
+          const statusCell = tr.querySelector('.cell-status');
+          statusCell.innerHTML = '';
+          const badge = document.createElement('span');
+          badge.className = 'badge badge-' + f.status;
+          badge.textContent = LABELS[f.status] || f.status;
+          statusCell.appendChild(badge);
+          if (f.error) {
+            const err = document.createElement('div');
+            err.className = 'error small';
+            err.textContent = f.error;
+            statusCell.appendChild(err);
+          }
+          const bar = tr.querySelector('.cell-progress .mini-bar > span');
+          if (bar) bar.style.width = (f.pct || 0) + '%';
+          const linkCell = tr.querySelector('.cell-link');
+          if (f.url && linkCell && !linkCell.querySelector('a')) {
+            const a = document.createElement('a');
+            a.href = f.url;
+            a.target = '_blank';
+            a.textContent = 'Xem';
+            linkCell.appendChild(a);
+          }
+        });
+        setText('stat-ok', data.ok || 0);
+        setText('stat-fail', data.fail || 0);
+        setText('stat-skipped', data.skipped || 0);
+        setText('stat-pct', Math.round(data.overall_pct || 0) + '%');
+        const statBar = document.getElementById('stat-bar');
+        if (statBar) statBar.style.width = (data.overall_pct || 0) + '%';
+        if (data.done) { window.location.reload(); return; }
+        setTimeout(tick, 1500);
+      } catch (e) {
+        setTimeout(tick, 3000);
+      }
+    }
+    tick();
+  })();
+</script>
+{% endif %}
+{% endblock %}

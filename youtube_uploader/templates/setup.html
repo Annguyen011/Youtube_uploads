@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+{% block title %}Thiết lập kết nối{% endblock %}
+{% block content %}
+
+<div class="card">
+  <h2>⚙️ Thiết lập kết nối YouTube</h2>
+  <p class="muted">
+    Hoàn thành 3 bước bên dưới để app có thể upload video lên kênh của bạn.
+    Làm <strong>một lần duy nhất</strong> — sau đó mọi thứ dùng qua web app.
+  </p>
+</div>
+
+<div class="setup-status">
+  <div class="card step">
+    <div class="step-num">1</div>
+    <div>
+      <h3>Tạo dự án Google Cloud & tải client_secrets.json</h3>
+      <ol class="muted">
+        <li>Vào <a href="https://console.cloud.google.com/" target="_blank">Google Cloud Console</a> → Tạo project.</li>
+        <li>Bật <strong>YouTube Data API v3</strong>.</li>
+        <li>APIs &amp; Services → Credentials → Create Credentials → <strong>OAuth client ID</strong>.</li>
+        <li>Application type = <strong>Desktop app</strong> → Tạo.</li>
+        <li>Vào OAuth consent screen: đăng ký External, thêm scope <code>youtube.upload</code>,
+          thêm email của bạn vào <em>Test users</em>, và thêm redirect URI
+          <code>http://localhost:5000/oauth2callback</code>.</li>
+        <li>Tải file JSON tên <code>client_secrets.json</code> xuống.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="card step">
+    <div class="step-num">2</div>
+    <div>
+      <h3>Dán nội dung client_secrets.json ở đây</h3>
+      <p class="muted">
+        Mở file <code>client_secrets.json</code> bạn vừa tải bằng trình soạn thảo,
+        copy toàn bộ nội dung (bắt đầu bằng dấu <code>{</code> và kết thúc bằng <code>}</code>)
+        rồi dán vào ô bên dưới.
+      </p>
+      <form method="post" class="form">
+        <textarea name="client_secrets" rows="10"
+          placeholder='{"installed": {"client_id": "...", ...}}'
+          style="font-family: monospace; width:100%;">{{ existing }}</textarea>
+        <div class="form-actions" style="margin-top:10px;">
+          <button type="submit" name="action" value="save_secrets" class="btn btn-primary">💾 Lưu client_secrets.json</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card step">
+    <div class="step-num">3</div>
+    <div>
+      <h3>Kết nối tài khoản YouTube</h3>
+      <p class="muted">Sau khi lưu xong, bấm nút bên dưới để đăng nhập và cấp quyền.</p>
+      <form method="post" class="form-inline">
+        <input type="hidden" name="action" value="connect">
+        <button type="submit" class="btn btn-primary" {{ 'disabled' if not status.has_client_secrets }}>
+          🔗 Kết nối tài khoản YouTube
+        </button>
+        {% if not status.has_client_secrets %}<span class="muted small"> Cần lưu client_secrets (bước 2) trước.</span>{% endif %}
+      </form>
+      <div class="tip-box">
+        <strong>💡 Mẹo kết nối nhanh:</strong>
+        <ul>
+          <li>Mở app bằng địa chỉ <code>http://localhost:5000</code> (không phải <code>127.0.0.1</code>).</li>
+          <li>Ở Google Cloud, đảm bảo đã thêm đúng redirect URI
+            <code>http://localhost:5000/oauth2callback</code>.</li>
+          <li>Nếu gặp lỗi <code>redirect_uri_mismatch</code> → chỉnh lại redirect URI cho khớp chính xác.</li>
+          <li>Email của bạn phải nằm trong danh sách <strong>Test users</strong> của OAuth consent screen.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h3>📊 Trạng thái hiện tại</h3>
+  <div class="table-wrap">
+  <table class="table">
+    <tr>
+      <td>client_secrets.json</td>
+      <td>
+        {% if status.has_client_secrets %}
+          <span class="badge badge-done">✅ Đã lưu</span>
+        {% else %}
+          <span class="badge badge-error">❌ Chưa có</span>
+        {% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td>Tài khoản YouTube</td>
+      <td>
+        {% if status.authed %}
+          <span class="badge badge-done">✅ Đã kết nối</span>
+          {% if channel %} — <strong>{{ channel.title }}</strong> ({{ channel.videoCount }} video){% endif %}
+        {% else %}
+          <span class="badge badge-error">❌ Chưa kết nối</span>
+        {% endif %}
+        {% if error %}<div class="error small">{{ error }}</div>{% endif %}
+      </td>
+    </tr>
+  </table>
+  </div>
+
+  <div class="card-actions" style="margin-top:12px;">
+    {% if status.authed %}
+    <form method="post" style="display:inline;">
+      <input type="hidden" name="action" value="logout">
+      <button type="submit" class="btn btn-outline">Đăng xuất</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <h3>📤 Tùy chọn upload</h3>
+  <p class="muted">Áp dụng cho mọi lần đăng video. Có thể đổi bất cứ lúc nào.</p>
+  <form method="post" class="form">
+    <input type="hidden" name="action" value="settings">
+    <div class="form-group">
+      <label for="upload_filter">Chỉ đăng loại video nào?</label>
+      <select id="upload_filter" name="upload_filter">
+        <option value="all" {{ 'selected' if upload_settings.upload_filter == 'all' }}>
+          Tất cả (Short + video Long)
+        </option>
+        <option value="short" {{ 'selected' if upload_settings.upload_filter == 'short' }}>
+          Chỉ đăng Short (video dọc, ≤ 3 phút)
+        </option>
+        <option value="long" {{ 'selected' if upload_settings.upload_filter == 'long' }}>
+          Chỉ đăng video Long
+        </option>
+      </select>
+      <small class="muted">Video không đúng loại sẽ tự động bị bỏ qua khi đăng (theo chuẩn Short/Long của YouTube).</small>
+    </div>
+
+    <div class="form-group">
+      <label class="radio-opt" style="cursor:pointer;">
+        <input type="checkbox" name="delete_after_upload" value="1"
+          {{ 'checked' if upload_settings.delete_after_upload }}>
+        Tự xóa file video tạm sau khi đăng thành công
+      </label>
+      <small class="muted">Giúp tiết kiệm dung lượng ổ đĩa. Video đã đăng trên YouTube vẫn giữ nguyên.</small>
+    </div>
+
+    <button type="submit" class="btn btn-primary">💾 Lưu tùy chọn upload</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3>🤖 AI gợi ý tiêu đề</h3>
+  <p class="muted">
+    Khi upload, bạn có thể bấm <strong>"Phân tích &amp; gợi ý tiêu đề AI"</strong>.
+    Chọn nguồn gợi ý ở đây:
+  </p>
+  <form method="post" class="form">
+    <input type="hidden" name="action" value="ai">
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label for="ai_provider">Nguồn gợi ý (AI)</label>
+        <select id="ai_provider" name="ai_provider">
+          <option value="heuristic" {{ 'selected' if ai_status.provider == 'heuristic' }}>
+            Heuristic — không cần key (mặc định)
+          </option>
+          <option value="groq" {{ 'selected' if ai_status.provider == 'groq' }}>
+            Groq — MIỄN PHÍ, rất nhanh (Llama)
+          </option>
+          <option value="openrouter" {{ 'selected' if ai_status.provider == 'openrouter' }}>
+            OpenRouter — nhiều model MIỄN PHÍ
+          </option>
+          <option value="deepseek" {{ 'selected' if ai_status.provider == 'deepseek' }}>
+            DeepSeek — rẻ / gần miễn phí
+          </option>
+          <option value="gemini" {{ 'selected' if ai_status.provider == 'gemini' }}>
+            Google Gemini — miễn phí, đọc khung hình
+          </option>
+          <option value="openai" {{ 'selected' if ai_status.provider == 'openai' }}>
+            OpenAI (GPT) — trả phí
+          </option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="ai_api_key">
+          API Key {% if ai_status.has_key %}<span class="badge badge-done">đã lưu</span>{% endif %}
+        </label>
+        <input type="password" id="ai_api_key" name="ai_api_key" placeholder="Để trống = giữ key đã lưu">
+        <small class="muted">
+          {% if ai_status.has_key %}Key đang được lưu. Để trống để <strong>giữ nguyên</strong> key cũ.{% else %}Chưa có key.{% endif %}
+          Nguồn hiện tại: <strong>{{ ai_status.provider_label }}</strong>.
+        </small>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="prompt_preset">Chọn mẫu prompt nhanh</label>
+      <select id="prompt_preset">
+        <option value="">— Chọn mẫu prompt (tùy chọn) —</option>
+        {% for key, p in presets.items() %}
+        <option value="{{ key }}">{{ p.label }}</option>
+        {% endfor %}
+      </select>
+      <small class="muted">Chọn mẫu sẽ tự điền nội dung vào ô Prompt bên dưới (bạn vẫn sửa được).</small>
+    </div>
+
+    <div class="form-group">
+      <label for="ai_prompt">Prompt gợi ý tiêu đề (tùy chọn — để trống dùng mặc định)</label>
+      <textarea id="ai_prompt" name="ai_prompt" rows="8"
+        placeholder="Ví dụ: Viết tiêu đề hấp dẫn, gây tò mò, kèm hashtag, tối đa 100 ký tự..."
+        style="font-family: monospace; width:100%;">{{ ai_status.prompt }}</textarea>
+      <small class="muted">
+        Hỗ trợ biến: <code>{subject}</code> (chủ đề từ tên file),
+        <code>{kind}</code> (Short/Long), <code>{duration}</code>, <code>{aspect}</code>,
+        <code>{tags}</code>, <code>{description}</code>.
+        Kết quả <strong>LUÔN được cắt còn tối đa 100 ký tự</strong>.
+      </small>
+    </div>
+
+    <button type="submit" class="btn btn-primary">💾 Lưu cấu hình AI</button>
+  </form>
+  <p class="muted small" style="margin-top:10px;">
+    Lấy key miễn phí: <strong>Groq</strong> tại
+    <a href="https://console.groq.com/keys" target="_blank">console.groq.com</a>,
+    <strong>OpenRouter</strong> tại
+    <a href="https://openrouter.ai/keys" target="_blank">openrouter.ai</a>,
+    <strong>DeepSeek</strong> tại
+    <a href="https://platform.deepseek.com" target="_blank">platform.deepseek.com</a>,
+    <strong>Gemini</strong> tại
+    <a href="https://aistudio.google.com/app/apikey" target="_blank">aistudio.google.com</a>.
+    Nếu key lỗi hoặc chưa có, app tự dùng Heuristic.
+  </p>
+  <p class="muted small">
+    Khi chọn Gemini, app gửi tối đa 3 khung hình đã thu nhỏ từ video lên Google để AI hiểu nội dung.
+    Với AI bên ngoài, app cũng có thể gửi danh sách tiêu đề phổ biến YouTube Việt Nam làm ngữ cảnh
+    xu hướng. Chỉ dùng khi bạn đồng ý chia sẻ dữ liệu này với nhà cung cấp.
+  </p>
+</div>
+
+<script>
+  // Điền prompt nhanh khi chọn mẫu
+  const presets = {{ presets | tojson }};
+  const presetSelect = document.getElementById('prompt_preset');
+  const promptArea = document.getElementById('ai_prompt');
+  presetSelect.addEventListener('change', () => {
+    const key = presetSelect.value;
+    if (key && presets[key] && presets[key].prompt) {
+      promptArea.value = presets[key].prompt;
+    }
+  });
+</script>
+
+{% endblock %}

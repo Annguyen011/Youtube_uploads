@@ -1,0 +1,20 @@
+# Python and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+youtube_uploader/.venv/
+
+# User credentials, API keys, and local preferences
+youtube_uploader/config/*.json
+!youtube_uploader/config/README.md
+
+# Local jobs, upload history, and video files
+youtube_uploader/jobs/*.json
+youtube_uploader/jobs/batches/*.json
+youtube_uploader/uploads/
+
+# Local editor/environment files and logs
+youtube_uploader/.vscode/python.env
+*.log
+.DS_Store

@@ -1,0 +1,1026 @@
+{% extends "base.html" %}
+{% block title %}Upload video{% endblock %}
+{% block content %}
+<div class="card">
+  <h2>⬆️ Upload video <span class="muted small">(chọn nhiều file cùng lúc)</span></h2>
+  {% if upload_settings and upload_settings.upload_filter != 'all' %}
+  <div class="tip-box" style="margin:0 0 16px;">
+    {% if upload_settings.upload_filter == 'short' %}
+    ⚙️ Thiết lập mặc định là <strong>chỉ đăng Short</strong>.
+    {% else %}
+    ⚙️ Thiết lập mặc định là <strong>chỉ đăng video Long</strong>.
+    {% endif %}
+    Lựa chọn ở form bên dưới áp dụng riêng cho lần upload này.
+  </div>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data" class="form" id="upload-form">
+    <div id="restore-note" class="tip-box" style="display:none; margin:0 0 16px;"></div>
+    <div class="section-title"><span class="step-dot">1</span> Chọn video</div>
+    <div class="form-group">
+      <label for="video">Chọn 1 hoặc nhiều video</label>
+      <input type="file" id="video" name="video" accept="video/*" multiple required>
+      <small class="muted">Giữ Ctrl (Windows) hoặc ⌘ (Mac) để chọn nhiều file. Hỗ trợ: mp4, mov, avi, mkv, webm, flv, wmv.</small>
+    </div>
+    <div class="form-group">
+      <label for="upload-filter">Loại video cần đăng trong lần này</label>
+      <select id="upload-filter" name="upload_filter">
+        <option value="all" {{ 'selected' if not upload_settings or upload_settings.upload_filter == 'all' }}>Tất cả video</option>
+        <option value="short" {{ 'selected' if upload_settings and upload_settings.upload_filter == 'short' }}>Chỉ đăng Short</option>
+        <option value="long" {{ 'selected' if upload_settings and upload_settings.upload_filter == 'long' }}>Chỉ đăng video Long</option>
+      </select>
+      <small class="muted">Video không đúng loại sẽ bị bỏ qua, không upload và không xóa tệp tạm.</small>
+    </div>
+
+    <div class="ai-box">
+      <div class="ai-actions">
+        <button type="button" id="btn-probe" class="btn btn-secondary" disabled>🔍 Kiểm tra Short/Long</button>
+        <button type="button" id="btn-gen-all" class="btn btn-secondary" disabled>✨ Tạo tiêu đề cho tất cả</button>
+        <button type="button" id="btn-autosched" class="btn btn-secondary" disabled>🔢 Lên lịch tự động</button>
+      </div>
+      <div class="form-group" style="margin-top:10px;">
+        <label for="auto-start-date">Ngày bắt đầu lên lịch tự động</label>
+        <input type="date" id="auto-start-date">
+        <small class="muted">Tự điền ngày hôm nay theo múi giờ đã chọn; có thể đổi ngày trước khi lên lịch.</small>
+      </div>
+      <div class="form-group">
+        <label for="auto-base-mode">Mốc bắt đầu lên lịch tự động</label>
+        <select id="auto-base-mode">
+          <option value="date">Theo ngày bắt đầu ở trên</option>
+          <option value="posted">Sau video đã đăng</option>
+          <option value="scheduled">Sau video đã đặt lịch</option>
+        </select>
+        <div id="auto-base-video-wrap" style="margin-top:8px; display:none;">
+          <select id="auto-base-video">
+            <option value="">— Chọn video —</option>
+          </select>
+          <small class="muted" id="auto-base-hint">Lịch mới sẽ bắt đầu sau thời điểm video được chọn.</small>
+        </div>
+      </div>
+      <div class="muted small" style="margin-top:6px;">
+        Kiểm tra định dạng → tạo tiêu đề AI → lên lịch tự động (07:00 → 11:00 → 17:00 → 21:00; mỗi mốc một video, đủ 4 video mới sang ngày).
+        Có thể chọn bắt đầu <strong>sau một video đã đăng</strong> hoặc <strong>sau một video đã đặt lịch</strong> để không trùng mốc giờ.
+        Gemini có thể đọc tối đa 3 khung hình/video; tiêu đề xu hướng tham khảo các video phổ biến ở Việt Nam,
+        không đảm bảo tăng lượt xem và không được ưu tiên nếu không sát nội dung.
+      </div>
+      <div id="gen-status" class="muted small" style="margin-top:8px;"></div>
+    </div>
+
+    <div id="video-list" class="video-list"></div>
+
+    <div class="section-title"><span class="step-dot">2</span> Thông tin chung</div>
+
+    <div class="form-group">
+      <label for="description">Mô tả (tùy chọn — để trống = mặc định)</label>
+      <textarea id="description" name="description" rows="3" placeholder="Để trống nếu muốn dùng mặc định."></textarea>
+    </div>
+
+    <div class="form-group">
+      <label for="tags">Tags (dùng chung, phân tách bởi dấu phẩy)</label>
+      <input type="text" id="tags" name="tags" placeholder="example, tutorial, vlog">
+    </div>
+
+    <div class="form-group">
+      <label for="privacy">Chế độ hiển thị</label>
+      <select id="privacy" name="privacy">
+        <option value="public">Công khai (Public)</option>
+        <option value="unlisted">Không công khai (Unlisted)</option>
+        <option value="private">Riêng tư (Private)</option>
+      </select>
+      <small class="muted">Danh mục: tự dùng mặc định của kênh.</small>
+    </div>
+
+    <div class="form-group">
+      <label class="radio-opt" style="max-width:460px;">
+        <input type="checkbox" id="delete-after-upload" name="delete_after_upload" value="1" {{ 'checked' if upload_settings and upload_settings.delete_after_upload }}>
+        Xóa video tạm sau khi đăng xong
+      </label>
+      <small class="muted">Áp dụng cho lần đăng này. Video đã đăng trên YouTube vẫn giữ nguyên. Với lập lịch cục bộ, file chỉ bị xóa sau khi job chạy xong.</small>
+    </div>
+
+    <div class="form-group">
+      <label for="timezone">Múi giờ đăng (cho phần đặt lịch)</label>
+      <select id="timezone" name="timezone">
+        {% for tz, label in timezones.items() %}
+        <option value="{{ tz }}" {{ 'selected' if tz == 'Asia/Ho_Chi_Minh' }}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <small class="muted">Mặc định Hồ Chí Minh (UTC+7). Chọn múi giờ để áp dụng cho lịch đăng và các mốc giờ nhanh.</small>
+    </div>
+
+    <div class="section-title"><span class="step-dot">3</span> Chế độ đăng</div>
+
+    <div class="form-group">
+      <label>Chọn hình thức đăng</label>
+      <div class="radio-list">
+        <label class="radio-opt"><input type="radio" name="schedule_mode" value="now" checked> Đăng ngay lập tức</label>
+        <label class="radio-opt"><input type="radio" name="schedule_mode" value="yt" id="rm-yt"> Đặt lịch bằng YouTube (video riêng tư tới giờ đăng)</label>
+        <label class="radio-opt"><input type="radio" name="schedule_mode" value="local" id="rm-local"> Lập lịch cục bộ (app phải luôn chạy)</label>
+      </div>
+      <small class="muted">Đặt lịch bằng YouTube yêu cầu chế độ hiển thị Riêng tư.</small>
+      <small class="muted">Lập lịch cục bộ chỉ xếp hàng chờ đến giờ đã chọn, không upload ngay. Muốn đăng ngay, chọn “Đăng ngay lập tức”.</small>
+    </div>
+
+    <div id="schedule-panel" class="schedule-panel" style="display:none;">
+      <div class="form-group">
+        <label>Giờ nhanh áp cho TẤT CẢ video (theo múi giờ đã chọn)</label>
+        <div class="slot-group">
+          <button type="button" class="slot-btn" data-time="07:00">07:00</button>
+          <button type="button" class="slot-btn" data-time="11:00">11:00</button>
+          <button type="button" class="slot-btn" data-time="17:00">17:00</button>
+          <button type="button" class="slot-btn" data-time="21:00">21:00</button>
+        </div>
+        <small class="muted">Bấm giờ nhanh để áp giờ đó cho mọi video. Bạn vẫn chỉnh ngày/giờ riêng từng video ở danh sách bên trên.</small>
+      </div>
+    </div>
+
+    <div class="submit-bar">
+      <button type="button" class="btn btn-outline" id="reset-btn">↺ Đặt lại</button>
+      <button type="submit" class="btn btn-primary btn-lg" id="submit-btn">🚀 Đăng 0 video</button>
+    </div>
+  </form>
+</div>
+
+<div class="upload-overlay" id="upload-overlay" aria-live="polite">
+  <div class="upload-modal">
+    <div class="upload-modal-head">
+      <span class="upload-spinner"></span>
+      <h3 id="upload-title">Đang tải video lên YouTube…</h3>
+      <button type="button" class="upload-min-btn" id="upload-minimize" title="Thu nhỏ xuống góc màn hình">−</button>
+    </div>
+    <div class="upload-bar">
+      <div class="upload-bar-fill" id="upload-bar-fill" style="width:0%"></div>
+      <span class="upload-rocket" id="upload-rocket">🚀</span>
+    </div>
+    <div class="upload-meta">
+      <span class="upload-percent" id="upload-percent">0%</span>
+      <span class="muted small" id="upload-file"></span>
+    </div>
+    <ul class="upload-steps" id="upload-steps"></ul>
+    <p class="upload-hint muted small" id="upload-hint">Đừng đóng tab này trong khi đang tải lên nhé.</p>
+    <div class="upload-finish" id="upload-finish"></div>
+  </div>
+</div>
+
+<div class="upload-mini" id="upload-mini" role="button" tabindex="0" title="Bấm để mở rộng">
+  <div class="um-row">
+    <span class="um-icon" id="upload-mini-icon">🚀</span>
+    <div class="um-text">
+      <div class="um-title" id="upload-mini-title">Đang tải video…</div>
+      <div class="um-sub" id="upload-mini-sub">0%</div>
+    </div>
+    <span class="um-expand" aria-hidden="true">⤢</span>
+  </div>
+  <div class="um-bar"><span id="upload-mini-bar" style="width:0%"></span></div>
+</div>
+
+<script>
+  const fileInput = document.getElementById('video');
+  const videoList = document.getElementById('video-list');
+  const btnProbe = document.getElementById('btn-probe');
+  const btnGen = document.getElementById('btn-gen-all');
+  const btnAutoSched = document.getElementById('btn-autosched');
+  const genStatus = document.getElementById('gen-status');
+  const submitBtn = document.getElementById('submit-btn');
+  const tagsInput = document.getElementById('tags');
+  const descInput = document.getElementById('description');
+  const slotBtns = document.querySelectorAll('.slot-btn');
+  const schedulePanel = document.getElementById('schedule-panel');
+  const timezoneInput = document.getElementById('timezone');
+  const privacyInput = document.getElementById('privacy');
+  const autoStartDateInput = document.getElementById('auto-start-date');
+  const autoBaseMode = document.getElementById('auto-base-mode');
+  const autoBaseVideo = document.getElementById('auto-base-video');
+  const autoBaseVideoWrap = document.getElementById('auto-base-video-wrap');
+  const autoBaseHint = document.getElementById('auto-base-hint');
+  const uploadForm = document.getElementById('upload-form');
+  const overlay = document.getElementById('upload-overlay');
+  const ovTitle = document.getElementById('upload-title');
+  const ovBarFill = document.getElementById('upload-bar-fill');
+  const ovRocket = document.getElementById('upload-rocket');
+  const ovPercent = document.getElementById('upload-percent');
+  const ovFile = document.getElementById('upload-file');
+  const ovSteps = document.getElementById('upload-steps');
+  const ovHint = document.getElementById('upload-hint');
+  const ovFinish = document.getElementById('upload-finish');
+  const mini = document.getElementById('upload-mini');
+  const miniIcon = document.getElementById('upload-mini-icon');
+  const miniTitle = document.getElementById('upload-mini-title');
+  const miniSub = document.getElementById('upload-mini-sub');
+  const miniBar = document.getElementById('upload-mini-bar');
+  const minBtn = document.getElementById('upload-minimize');
+  const deleteAfterInput = document.getElementById('delete-after-upload');
+  const uploadFilterInput = document.getElementById('upload-filter');
+  const resetBtn = document.getElementById('reset-btn');
+  const restoreNote = document.getElementById('restore-note');
+  let autoStartDateChanged = false;
+  let channelVideos = null;
+  let uploadMinimized = false;
+  let savedMeta = {};   // filename -> thông tin đã nhập, để khôi phục khi chọn lại tệp
+  let saveTimer = null;
+  let uploadStarted = false;
+  const STORAGE_KEY = 'yt_upload_form_v1';
+
+  const SLOT_TIMES = ['07:00', '11:00', '17:00', '21:00'];
+
+  function zonedParts(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezoneInput.value,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(date);
+    return Object.fromEntries(parts.filter(p => p.type !== 'literal').map(p => [p.type, p.value]));
+  }
+
+  function todayInTimezone() {
+    const now = zonedParts();
+    return `${now.year}-${now.month}-${now.day}`;
+  }
+
+  function syncAutoStartDate() {
+    const today = todayInTimezone();
+    autoStartDateInput.min = today;
+    if (!autoStartDateChanged || !autoStartDateInput.value || autoStartDateInput.value < today) {
+      autoStartDateInput.value = today;
+    }
+  }
+
+  function addDays(date, days) {
+    const [year, month, day] = date.split('-').map(Number);
+    return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+  }
+
+  function futureSlots(count, startDate = todayInTimezone(), afterKey = null) {
+    const now = zonedParts();
+    const nowKey = `${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}`;
+    // Mốc sàn: không bao giờ xếp vào quá khứ, và nếu có mốc tham chiếu
+    // (video đã đăng/đã đặt lịch) thì phải đứng SAU mốc đó.
+    let floorKey = nowKey;
+    if (afterKey && afterKey > floorKey) floorKey = afterKey;
+    const floorDate = floorKey.slice(0, 10);
+    const firstDate = (!startDate || startDate < floorDate) ? floorDate : startDate;
+    const slots = [];
+    for (let offset = 0; slots.length < count && offset < 366; offset++) {
+      const date = addDays(firstDate, offset);
+      for (const time of SLOT_TIMES) {
+        const candidate = `${date}T${time}`;
+        if (candidate > floorKey) slots.push(candidate);
+        if (slots.length === count) break;
+      }
+    }
+    return slots;
+  }
+
+  // Chuyển mốc thời gian tuyệt đối (RFC3339) sang "YYYY-MM-DDTHH:MM" theo
+  // múi giờ đang chọn, để so sánh với các mốc lịch.
+  function isoToZonedKey(iso) {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return null;
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezoneInput.value,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(d);
+    const o = Object.fromEntries(parts.filter(p => p.type !== 'literal').map(p => [p.type, p.value]));
+    return `${o.year}-${o.month}-${o.day}T${o.hour}:${o.minute}`;
+  }
+
+  function formatZonedKey(key) {
+    if (!key) return '';
+    const [date, time] = key.split('T');
+    const [y, m, d] = date.split('-');
+    return `${d}/${m}/${y} ${time}`;
+  }
+
+  fileInput.addEventListener('change', renderList);
+
+  function renderList() {
+    const files = Array.from(fileInput.files);
+    const scheduleDefaults = futureSlots(files.length);
+    videoList.innerHTML = '';
+    files.forEach((f, idx) => {
+      const row = document.createElement('div');
+      row.className = 'video-row';
+      row.dataset.filename = f.name;
+      row.innerHTML = `
+        <div class="vr-head">
+          <span class="vr-name" title="${f.name}">${f.name}</span>
+          <span class="badge badge-format vr-format">—</span>
+          <span class="muted small vr-meta"></span>
+          <button type="button" class="vr-remove" data-idx="${idx}" title="Không đăng video này">✕ Xóa</button>
+        </div>
+        <div class="vr-body">
+          <input type="text" name="titles" maxlength="100" placeholder="Tiêu đề (tự sinh hoặc gõ tay)..." class="vr-title">
+          <span class="vr-count">0/100</span>
+        </div>
+        <div class="vr-schedule-row">
+          <label class="vr-sched-label">📅 Ngày/giờ:</label>
+          <input type="datetime-local" name="schedules" class="vr-schedule" value="${scheduleDefaults[idx] || ''}">
+          <div class="vr-slots">
+            <button type="button" class="mini-slot" data-time="07:00">07:00</button>
+            <button type="button" class="mini-slot" data-time="11:00">11:00</button>
+            <button type="button" class="mini-slot" data-time="17:00">17:00</button>
+            <button type="button" class="mini-slot" data-time="21:00">21:00</button>
+          </div>
+        </div>`;
+      videoList.appendChild(row);
+      const titleInput = row.querySelector('.vr-title');
+      const count = row.querySelector('.vr-count');
+      titleInput.addEventListener('input', () => count.textContent = titleInput.value.length + '/100');
+      row.querySelector('.vr-remove').addEventListener('click', () => removeFile(idx));
+
+      // Chọn nhanh giờ cho RIÊNG video này
+      const schedInput = row.querySelector('.vr-schedule');
+      row.querySelectorAll('.mini-slot').forEach(b => b.addEventListener('click', () => {
+        const now = zonedParts();
+        const today = `${now.year}-${now.month}-${now.day}`;
+        const date = (schedInput.value || '').slice(0, 10) || today;
+        schedInput.value = date + 'T' + b.dataset.time;
+        row.querySelectorAll('.mini-slot').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+      }));
+
+      // Áp lại tiêu đề/lịch đã nhập trước đó cho tệp cùng tên (nếu có)
+      const saved = savedMeta[f.name];
+      if (saved) {
+        if (saved.title) {
+          titleInput.value = saved.title;
+          titleInput.dispatchEvent(new Event('input'));
+        }
+        if (saved.schedule) schedInput.value = saved.schedule;
+        if (saved.formatText) {
+          const fmt = row.querySelector('.vr-format');
+          fmt.textContent = saved.formatText;
+          if (saved.formatClass) fmt.className = saved.formatClass;
+        }
+        if (saved.metaText && saved.metaText !== '—') {
+          row.querySelector('.vr-meta').textContent = saved.metaText;
+        }
+      }
+    });
+    const hasFiles = files.length > 0;
+    if (hasFiles && restoreNote) restoreNote.style.display = 'none';
+    btnProbe.disabled = !hasFiles;
+    btnGen.disabled = !hasFiles;
+    btnAutoSched.disabled = !hasFiles;
+    updateSubmitCount();
+    applyScheduleVisibility();
+  }
+
+  // Xóa video khỏi danh sách (và khỏi input file) -> sẽ KHÔNG được đăng
+  function removeFile(idx) {
+    const dt = new DataTransfer();
+    Array.from(fileInput.files).forEach((f, i) => {
+      if (i !== idx) dt.items.add(f);
+    });
+    fileInput.files = dt.files;
+    renderList();
+  }
+
+  function updateSubmitCount() {
+    submitBtn.textContent = '🚀 Đăng ' + fileInput.files.length + ' video';
+  }
+
+  // Chỉ hiện/ẩn bảng giờ nhanh (giờ riêng từng video luôn hiển thị)
+  function applyScheduleVisibility() {
+    const mode = document.querySelector('input[name="schedule_mode"]:checked').value;
+    const show = (mode === 'yt' || mode === 'local');
+    schedulePanel.style.display = show ? 'block' : 'none';
+    if (mode === 'yt') privacyInput.value = 'private';
+  }
+
+  // ---- Lưu / khôi phục trạng thái form khi chuyển tab ----
+  function collectFormState() {
+    const rows = Array.from(document.querySelectorAll('.video-row')).map(row => {
+      const fmt = row.querySelector('.vr-format');
+      return {
+        filename: row.dataset.filename,
+        title: row.querySelector('.vr-title').value,
+        schedule: row.querySelector('.vr-schedule').value,
+        formatText: fmt ? fmt.textContent : '',
+        formatClass: fmt ? fmt.className : '',
+        metaText: row.querySelector('.vr-meta').textContent,
+      };
+    });
+    const modeEl = document.querySelector('input[name="schedule_mode"]:checked');
+    return {
+      description: descInput.value,
+      tags: tagsInput.value,
+      privacy: privacyInput.value,
+      timezone: timezoneInput.value,
+      uploadFilter: uploadFilterInput.value,
+      scheduleMode: modeEl ? modeEl.value : 'now',
+      deleteAfter: deleteAfterInput ? deleteAfterInput.checked : false,
+      autoStartDate: autoStartDateInput.value,
+      autoBaseMode: autoBaseMode.value,
+      autoBaseVideo: autoBaseVideo.value,
+      rows: rows
+    };
+  }
+
+  function saveFormState() {
+    if (uploadStarted) return;
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(collectFormState()));
+    } catch (e) { /* trình duyệt chặn storage: bỏ qua */ }
+  }
+
+  function scheduleSave() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveFormState, 200);
+  }
+
+  function clearSavedState() {
+    try { sessionStorage.removeItem(STORAGE_KEY); } catch (e) { /* bỏ qua */ }
+    savedMeta = {};
+    if (restoreNote) restoreNote.style.display = 'none';
+  }
+
+  function restoreFormState() {
+    let state = null;
+    try {
+      state = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null');
+    } catch (e) { state = null; }
+    if (!state) return;
+
+    if (typeof state.description === 'string') descInput.value = state.description;
+    if (typeof state.tags === 'string') tagsInput.value = state.tags;
+    if (state.privacy) privacyInput.value = state.privacy;
+    if (state.timezone
+        && Array.from(timezoneInput.options).some(o => o.value === state.timezone)) {
+      timezoneInput.value = state.timezone;
+    }
+    if (state.uploadFilter
+        && Array.from(uploadFilterInput.options).some(o => o.value === state.uploadFilter)) {
+      uploadFilterInput.value = state.uploadFilter;
+    }
+    if (state.scheduleMode) {
+      const el = document.querySelector(
+        `input[name="schedule_mode"][value="${state.scheduleMode}"]`);
+      if (el) el.checked = true;
+    }
+    if (deleteAfterInput && typeof state.deleteAfter === 'boolean') {
+      deleteAfterInput.checked = state.deleteAfter;
+    }
+    if (state.autoStartDate) {
+      autoStartDateInput.value = state.autoStartDate;
+      autoStartDateChanged = true;
+    }
+    if (state.autoBaseMode) autoBaseMode.value = state.autoBaseMode;
+
+    savedMeta = {};
+    (state.rows || []).forEach(r => {
+      if (r && r.filename) savedMeta[r.filename] = r;
+    });
+    const hasRows = Object.keys(savedMeta).length > 0;
+    if (hasRows && fileInput.files.length === 0 && restoreNote) {
+      restoreNote.innerHTML = '💾 Đã khôi phục tiêu đề/lịch bạn đã nhập. '
+        + 'Trình duyệt không giữ tệp video sau khi chuyển trang — hãy chọn lại các tệp, '
+        + 'thông tin sẽ tự áp lại theo tên tệp.';
+      restoreNote.style.display = '';
+    }
+  }
+
+  // Lưu liên tục khi người dùng nhập/chỉnh form
+  uploadForm.addEventListener('input', scheduleSave);
+  uploadForm.addEventListener('change', scheduleSave);
+  window.addEventListener('beforeunload', saveFormState);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') saveFormState();
+  });
+
+  // Cập nhật badge định dạng (Short/Long) + thông tin cho 1 dòng video
+  function applyFormat(row, r) {
+    const meta = row.querySelector('.vr-meta');
+    if (r.error) {
+      if (meta) meta.textContent = 'Lỗi: ' + r.error;
+      return;
+    }
+    const fmt = row.querySelector('.vr-format');
+    if (!fmt || !meta) {
+      return 'Thiếu vùng hiển thị định dạng';
+    }
+    fmt.textContent = r.format_label || '—';
+    fmt.className = 'badge badge-' + (r.kind === 'short' ? 'short' : (r.kind === 'long' ? 'long' : 'format'));
+    meta.textContent = (r.duration_text || '') + ' • ' + (r.width || '') + 'x' + (r.height || '');
+  }
+
+  // ---- Kiểm tra Short/Long (không gọi AI) ----
+  btnProbe.addEventListener('click', async () => {
+    const files = Array.from(fileInput.files);
+    if (!files.length) return;
+    btnProbe.disabled = true;
+    btnProbe.textContent = '⏳ Đang kiểm tra...';
+    genStatus.textContent = '';
+    const fd = new FormData();
+    files.forEach(f => fd.append('video', f));
+    try {
+      const res = await fetch('/probe-batch', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'Lỗi không xác định');
+      data.results.forEach((r) => {
+        const row = videoList.querySelector('.video-row[data-filename="' + CSS.escape(r.filename) + '"]');
+        if (row) applyFormat(row, r);
+      });
+      genStatus.textContent = '✅ Đã kiểm tra ' + data.results.length + ' video.';
+    } catch (err) {
+      genStatus.textContent = '❌ Lỗi: ' + err.message;
+    } finally {
+      btnProbe.disabled = false;
+      btnProbe.textContent = '🔍 Kiểm tra Short/Long';
+    }
+  });
+
+  // ---- Tạo tiêu đề cho tất cả ----
+  btnGen.addEventListener('click', async () => {
+    const files = Array.from(fileInput.files);
+    if (!files.length) return;
+    btnGen.disabled = true;
+    btnGen.textContent = '⏳ Đang tạo tiêu đề...';
+    genStatus.textContent = '';
+
+    const fd = new FormData();
+    files.forEach(f => fd.append('video', f));
+    fd.append('tags', tagsInput.value);
+    fd.append('description', descInput.value);
+
+    try {
+      const res = await fetch('/analyze-batch', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || 'Lỗi không xác định');
+
+      const warnings = [];
+      data.results.forEach((r) => {
+        const row = Array.from(videoList.querySelectorAll('.video-row'))
+          .find(item => item.dataset.filename === r.filename);
+        if (!row) return;
+        const formatWarning = applyFormat(row, r);
+        if (formatWarning) warnings.push(r.filename + ': ' + formatWarning);
+        if (r.warning) warnings.push(r.filename + ': ' + r.warning);
+        const titleInput = row.querySelector('.vr-title');
+        if (!titleInput) {
+          throw new Error('Không tìm thấy ô tiêu đề của video. Hãy tải lại trang rồi thử lại.');
+        }
+        titleInput.value = r.title || '';
+        titleInput.dispatchEvent(new Event('input'));
+      });
+      if (data.trend_error) warnings.push(data.trend_error);
+      const trendNote = data.trend_count
+        ? ' Đã tham khảo ' + data.trend_count + ' tiêu đề phổ biến trên YouTube Việt Nam.'
+        : '';
+      const visualNote = data.results.some(r => r.visual_analysis)
+        ? ' Gemini đã xem khung hình video.'
+        : '';
+      genStatus.textContent = '✅ Đã tạo tiêu đề cho ' + data.results.length + ' video.'
+        + visualNote + trendNote
+        + (warnings.length ? ' ⚠️ ' + warnings.join('; ') : '');
+    } catch (err) {
+      genStatus.textContent = '❌ Lỗi: ' + err.message;
+    } finally {
+      btnGen.disabled = false;
+      btnGen.textContent = '✨ Tạo tiêu đề cho tất cả';
+    }
+  });
+
+  // ---- Tải danh sách video đã đăng / đã đặt lịch của kênh ----
+  async function ensureChannelVideos(force = false) {
+    if (channelVideos && !force) return channelVideos;
+    genStatus.textContent = '⏳ Đang tải danh sách video của kênh...';
+    try {
+      const res = await fetch('/channel-videos');
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Không tải được danh sách video.');
+      channelVideos = data.videos || [];
+      return channelVideos;
+    } finally {
+      genStatus.textContent = '';
+    }
+  }
+
+  function fillVideoOptions(status) {
+    const current = autoBaseVideo.value;
+    const list = (channelVideos || []).filter(v => v.status === status);
+    autoBaseVideo.innerHTML = '<option value="">— Chọn video —</option>';
+    if (!list.length) {
+      autoBaseVideo.innerHTML = '<option value="">(Không có video phù hợp)</option>';
+      return;
+    }
+    list.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = `[${formatZonedKey(isoToZonedKey(v.time))}] ${v.title}`;
+      autoBaseVideo.appendChild(opt);
+    });
+    if (list.some(v => v.id === current)) autoBaseVideo.value = current;
+  }
+
+  async function updateAutoBaseUI(force = false) {
+    const mode = autoBaseMode.value;
+    const showVideo = (mode === 'posted' || mode === 'scheduled');
+    autoBaseVideoWrap.style.display = showVideo ? 'block' : 'none';
+    autoStartDateInput.disabled = showVideo;
+    if (!showVideo) return;
+    try {
+      await ensureChannelVideos(force);
+      fillVideoOptions(mode);
+      autoBaseHint.textContent = mode === 'posted'
+        ? 'Lịch mới sẽ bắt đầu sau thời điểm đăng của video đã chọn.'
+        : 'Lịch mới sẽ bắt đầu sau thời điểm đặt lịch của video đã chọn.';
+    } catch (err) {
+      genStatus.textContent = '❌ Lỗi: ' + err.message;
+    }
+  }
+
+  autoBaseMode.addEventListener('change', () => updateAutoBaseUI());
+  timezoneInput.addEventListener('change', () => {
+    if (autoBaseMode.value !== 'date' && channelVideos) fillVideoOptions(autoBaseMode.value);
+  });
+
+  // ---- Lên lịch lần lượt theo 4 mốc giờ mỗi ngày ----
+  btnAutoSched.addEventListener('click', async () => {
+    const rows = Array.from(document.querySelectorAll('.video-row'));
+    if (!rows.length) return;
+
+    let afterKey = null;
+    if (autoBaseMode.value === 'posted' || autoBaseMode.value === 'scheduled') {
+      try {
+        await ensureChannelVideos();
+      } catch (err) {
+        genStatus.textContent = '❌ Lỗi: ' + err.message;
+        return;
+      }
+      const selected = (channelVideos || []).find(v => v.id === autoBaseVideo.value);
+      if (!selected) {
+        alert('Hãy chọn video làm mốc bắt đầu (video đã đăng hoặc đã đặt lịch).');
+        return;
+      }
+      afterKey = isoToZonedKey(selected.time);
+    }
+
+    const slots = futureSlots(
+      rows.length,
+      autoBaseMode.value === 'date' ? autoStartDateInput.value : null,
+      afterKey
+    );
+    rows.forEach((row, i) => {
+      const sched = row.querySelector('.vr-schedule');
+      sched.value = slots[i] || '';
+      row.querySelectorAll('.mini-slot').forEach(b => b.classList.toggle('active', slots[i] && b.dataset.time === slots[i].slice(11)));
+    });
+    // Tự chọn chế độ "Lập lịch cục bộ" để lịch có hiệu lực
+    document.getElementById('rm-local').checked = true;
+    applyScheduleVisibility();
+    if (afterKey) {
+      genStatus.textContent = '✅ Đã lên lịch sau mốc ' + formatZonedKey(afterKey) + ', bắt đầu ' + formatZonedKey(slots[0] || '') + ' (07:00 → 11:00 → 17:00 → 21:00).';
+    } else {
+      genStatus.textContent = '✅ Đã lên lịch theo múi giờ đã chọn từ ngày ' + (slots[0] || '').slice(0, 10) + ': 07:00 → 11:00 → 17:00 → 21:00; đủ 4 mốc mới sang ngày mới.';
+    }
+  });
+
+  // ---- Giờ nhanh áp cho tất cả video ----
+  slotBtns.forEach(btn => btn.addEventListener('click', () => {
+    slotBtns.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const t = btn.dataset.time;
+    document.querySelectorAll('input.vr-schedule').forEach(inp => {
+      const now = zonedParts();
+      const today = `${now.year}-${now.month}-${now.day}`;
+      const date = (inp.value || '').slice(0, 10) || today;
+      inp.value = date + 'T' + t;
+    });
+  }));
+
+  autoStartDateInput.addEventListener('change', () => {
+    autoStartDateChanged = true;
+  });
+  timezoneInput.addEventListener('change', syncAutoStartDate);
+
+  const modeRadios = document.querySelectorAll('input[name="schedule_mode"]');
+  modeRadios.forEach(r => r.addEventListener('change', applyScheduleVisibility));
+
+  privacyInput.addEventListener('change', function () {
+    if (document.getElementById('rm-yt').checked && this.value !== 'private') {
+      alert('Đặt lịch bằng YouTube yêu cầu chế độ Riêng tư. Hãy chọn Riêng tư.');
+      this.value = 'private';
+    }
+  });
+
+  // ---- Tiến trình upload realtime ----
+  function setProgress(pct) {
+    pct = Math.max(0, Math.min(100, Number(pct) || 0));
+    ovBarFill.style.width = pct + '%';
+    ovRocket.style.left = pct + '%';
+  }
+
+  // --- Thu nhỏ / mở rộng giống Google Drive ---
+  function setMini(pct, title, sub, state) {
+    pct = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (miniBar) miniBar.style.width = pct + '%';
+    if (title != null) miniTitle.textContent = title;
+    if (sub != null) miniSub.textContent = sub;
+    mini.classList.toggle('done', state === 'done');
+    mini.classList.toggle('error', state === 'error');
+    miniIcon.textContent = state === 'done' ? '🎉' : (state === 'error' ? '⚠️' : '🚀');
+  }
+
+  function minimizeUpload() {
+    uploadMinimized = true;
+    overlay.classList.remove('show');
+    mini.classList.add('show');
+  }
+
+  function expandUpload() {
+    uploadMinimized = false;
+    mini.classList.remove('show');
+    overlay.classList.add('show');
+  }
+
+  minBtn.addEventListener('click', minimizeUpload);
+  // Bấm vào thanh nhỏ để mở lại; hỗ trợ bàn phím
+  mini.addEventListener('click', expandUpload);
+  mini.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      expandUpload();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && overlay.classList.contains('show')) minimizeUpload();
+  });
+
+  function buildOverlay(files) {
+    ovSteps.innerHTML = '';
+    files.forEach(f => {
+      const li = document.createElement('li');
+      const icon = document.createElement('span');
+      icon.className = 'st-icon';
+      icon.textContent = '⏳';
+      const name = document.createElement('span');
+      name.className = 'st-name';
+      name.textContent = f.name;
+      li.appendChild(icon);
+      li.appendChild(name);
+      ovSteps.appendChild(li);
+    });
+    setProgress(0);
+    ovPercent.textContent = '0%';
+    ovFile.textContent = '';
+    ovTitle.textContent = 'Đang tải tệp lên máy chủ…';
+    ovHint.style.display = '';
+    ovFinish.innerHTML = '';
+    ovFinish.classList.remove('show');
+    mini.classList.remove('show', 'done', 'error');
+    uploadMinimized = false;
+    setMini(0, 'Đang chuẩn bị…', '0%', 'running');
+    overlay.classList.add('show');
+  }
+
+  function updateOverlay(data) {
+    const pct = data.overall_pct || 0;
+    setProgress(pct);
+    ovPercent.textContent = Math.round(pct) + '%';
+    if (!data.done) {
+      const active = (data.files || []).filter(f => f.status === 'uploading');
+      if (active.length) {
+        ovTitle.textContent = 'Đang tải video lên YouTube…';
+        ovFile.textContent = '📄 ' + active[0].name;
+      } else {
+        ovTitle.textContent = 'Đang xử lý hàng đợi…';
+        ovFile.textContent = `Đã xong ${data.completed || 0}/${data.total || 0} video`;
+      }
+      setMini(
+        pct,
+        active.length ? 'Đang tải video…' : 'Đang xử lý hàng đợi…',
+        `Đã xong ${data.completed || 0}/${data.total || 0} video • ${Math.round(pct)}%`,
+        'running'
+      );
+    }
+    const items = ovSteps.children;
+    (data.files || []).forEach((f, i) => {
+      const li = items[i];
+      if (!li) return;
+      li.className = '';
+      const icon = li.querySelector('.st-icon');
+      const name = li.querySelector('.st-name');
+      if (f.status === 'done') {
+        li.classList.add('done');
+        icon.textContent = '✅';
+      } else if (f.status === 'error') {
+        li.classList.add('error');
+        icon.textContent = '❌';
+      } else if (f.status === 'skipped') {
+        li.classList.add('skipped');
+        icon.textContent = '⏭️';
+      } else if (f.status === 'uploading') {
+        li.classList.add('uploading');
+        icon.innerHTML = '<span class="st-spinner"></span>';
+      } else {
+        icon.textContent = '⏳';
+      }
+      let label = f.name;
+      if (f.status === 'uploading' && typeof f.pct === 'number') {
+        label += ` — ${Math.round(f.pct)}%`;
+      }
+      name.textContent = label;
+      if (f.error) name.title = f.error;
+    });
+  }
+
+  function finishOverlay(data) {
+    setProgress(100);
+    ovPercent.textContent = '100%';
+    ovFile.textContent = '';
+    ovHint.style.display = 'none';
+    const ok = data.ok || 0;
+    const fail = data.fail || 0;
+    const skipped = data.skipped || 0;
+    const allOk = fail === 0;
+    const locallyScheduled = data.mode === 'local';
+    ovTitle.textContent = locallyScheduled
+      ? (allOk ? '✅ Đã xếp lịch cục bộ' : '⚠️ Xếp lịch hoàn tất (có lỗi)')
+      : (allOk ? '🎉 Đăng thành công!' : '⚠️ Hoàn tất (có video lỗi)');
+    setMini(
+      100,
+      locallyScheduled
+        ? (allOk ? 'Đã xếp lịch cục bộ' : 'Xếp lịch có lỗi')
+        : (allOk ? 'Đăng thành công' : 'Hoàn tất (có lỗi)'),
+      `${ok}/${data.total} video` + (skipped ? ` • bỏ qua ${skipped}` : '')
+        + (fail ? ` • lỗi ${fail}` : ''),
+      allOk ? 'done' : 'error'
+    );
+    ovFinish.innerHTML = '';
+    const summary = document.createElement('p');
+    summary.className = 'upload-summary';
+    summary.textContent = locallyScheduled
+      ? `Đã xếp lịch cục bộ ${ok}/${data.total} video. Chúng chưa được upload lên YouTube; ứng dụng phải chạy đến giờ đã đặt.`
+      : `Đã upload ${ok}/${data.total} video`
+        + (skipped ? `, bỏ qua ${skipped}` : '')
+        + (fail ? `, lỗi ${fail}` : '') + '.';
+    ovFinish.appendChild(summary);
+    const fails = (data.files || []).filter(f => f.status === 'error' && f.error).slice(0, 5);
+    if (fails.length) {
+      const ul = document.createElement('ul');
+      ul.className = 'upload-fails';
+      fails.forEach(f => {
+        const li = document.createElement('li');
+        li.textContent = f.name + ': ' + f.error;
+        ul.appendChild(li);
+      });
+      ovFinish.appendChild(ul);
+    }
+    const detail = document.createElement('a');
+    detail.className = 'btn btn-outline';
+    detail.href = '/progress/' + encodeURIComponent(data.id);
+    detail.textContent = 'Xem chi tiết';
+    ovFinish.appendChild(detail);
+    const go = document.createElement('a');
+    go.className = 'btn btn-primary';
+    go.href = '/';
+    go.textContent = 'Về trang chủ';
+    ovFinish.appendChild(go);
+    ovFinish.classList.add('show');
+  }
+
+  function showOverlayError(msg) {
+    expandUpload();
+    setMini(0, 'Lỗi', msg, 'error');
+    ovTitle.textContent = '❌ Lỗi';
+    ovFile.textContent = '';
+    ovHint.style.display = 'none';
+    ovFinish.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'upload-summary error';
+    p.textContent = msg;
+    ovFinish.appendChild(p);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn btn-outline';
+    close.textContent = 'Đóng';
+    close.addEventListener('click', () => overlay.classList.remove('show'));
+    ovFinish.appendChild(close);
+    ovFinish.classList.add('show');
+  }
+
+  function startUpload() {
+    const files = Array.from(fileInput.files);
+    uploadStarted = false;
+    const uploadId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID()
+      : (Date.now() + '-' + Math.random().toString(16).slice(2));
+    buildOverlay(files);
+    submitBtn.disabled = true;
+
+    const fd = new FormData(uploadForm);
+    fd.append('upload_id', uploadId);
+
+    let pollTimer = null;
+    let finished = false;
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function pollBatch(batchId) {
+      const tick = async () => {
+        if (finished) return;
+        try {
+          const r = await fetch('/upload-progress/' + encodeURIComponent(batchId),
+                                { cache: 'no-store' });
+          if (!r.ok) return;
+          const data = await r.json();
+          updateOverlay(data);
+          if (data.done) {
+            finished = true;
+            stopPolling();
+            finishOverlay(data);
+            submitBtn.disabled = false;
+          }
+        } catch (e) {
+          // Lỗi mạng tạm thời: thử lại ở nhịp kế tiếp.
+        }
+      };
+      tick();
+      pollTimer = setInterval(tick, 700);
+    }
+
+    // Dùng XHR để hiển thị tiến trình TRUYỀN file lên máy chủ (fetch không có).
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/upload');
+    xhr.responseType = 'json';
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable) return;
+      const p = Math.round((e.loaded / e.total) * 100);
+      ovTitle.textContent = 'Đang tải tệp lên máy chủ…';
+      ovFile.textContent = `📦 ${p}%`;
+      setMini(p, 'Đang tải tệp lên máy chủ…', `📦 ${p}%`, 'running');
+    };
+    xhr.onload = () => {
+      const data = xhr.response || {};
+      if (xhr.status < 200 || xhr.status >= 300 || data.error) {
+        submitBtn.disabled = false;
+        showOverlayError(data.error || 'Có lỗi xảy ra khi tải lên.');
+        return;
+      }
+      ovTitle.textContent = 'Đang xử lý hàng đợi…';
+      ovFile.textContent = `0/${files.length} video`;
+      uploadStarted = true;
+      clearSavedState();
+      pollBatch(data.batch_id);
+    };
+    xhr.onerror = () => {
+      submitBtn.disabled = false;
+      showOverlayError('Lỗi kết nối khi tải lên.');
+    };
+    xhr.send(fd);
+  }
+
+  resetBtn.addEventListener('click', () => {
+    const hasData = fileInput.files.length > 0
+      || descInput.value.trim() || tagsInput.value.trim()
+      || document.querySelector('.video-row');
+    if (hasData && !confirm('Đặt lại toàn bộ lựa chọn và thông tin đã nhập?')) return;
+    uploadForm.reset();
+    uploadStarted = false;
+    clearSavedState();
+    autoStartDateChanged = false;
+    genStatus.textContent = '';
+    renderList();
+    syncAutoStartDate();
+    applyScheduleVisibility();
+    updateSubmitCount();
+  });
+
+  uploadForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (document.getElementById('rm-yt').checked
+        && privacyInput.value !== 'private') {
+      alert('Đặt lịch bằng YouTube yêu cầu chế độ Riêng tư. Hãy chọn Riêng tư.');
+      privacyInput.focus();
+      return;
+    }
+    if (!fileInput.files.length) {
+      alert('Bạn chưa chọn tệp video.');
+      return;
+    }
+    startUpload();
+  });
+
+  // Khôi phục thông tin đã nhập khi quay lại tab Upload video
+  restoreFormState();
+  if (autoBaseMode.value !== 'date') updateAutoBaseUI();
+  applyScheduleVisibility();
+  syncAutoStartDate();
+  updateSubmitCount();
+
+  // Nếu trình duyệt khôi phục file (bfcache/back-forward), dựng lại danh sách.
+  window.addEventListener('pageshow', () => {
+    if (fileInput.files.length) renderList();
+  });
+</script>
+{% endblock %}
