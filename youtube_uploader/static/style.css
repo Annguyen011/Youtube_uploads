@@ -104,6 +104,20 @@ a:hover { color: var(--primary-dark); }
 .nav-links a:hover { color: var(--text); background: #f1f2f6; }
 .nav-links a.active { color: var(--primary); background: var(--primary-soft); }
 .nav-links a.btn-outline { color: var(--text); }
+.disconnect-form { display: inline-flex; margin: 0; }
+.disconnect-btn {
+  padding: 7px 12px;
+  border: 1px solid #f5c6c2;
+  border-radius: 999px;
+  background: var(--err-soft);
+  color: var(--err);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.disconnect-btn:hover { background: var(--err); color: #fff; }
 
 /* ==========================================================================
    Layout

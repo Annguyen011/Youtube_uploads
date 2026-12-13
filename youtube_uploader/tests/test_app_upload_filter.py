@@ -31,6 +31,29 @@ class UploadFilterTests(unittest.TestCase):
         options = create_batch.call_args.args[2]
         self.assertEqual(options["filter"], "short")
 
+    def test_setup_saves_short_long_filter_and_deletion_default(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as config_dir:
+            with patch.object(app_module.config, "CONFIG_DIR", config_dir), \
+                    patch.object(
+                        app_module.config, "SETTINGS_FILE",
+                        f"{config_dir}/settings.json",
+                    ):
+                response = self.client.post(
+                    "/setup",
+                    data={
+                        "action": "settings",
+                        "upload_filter": "long",
+                        "delete_after_upload": "1",
+                    },
+                )
+                saved = app_module.app_settings.read_settings()
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(saved["upload_filter"], "long")
+        self.assertTrue(saved["delete_after_upload"])
+
     @patch("app.scheduler.get", side_effect=[
         {"status": "scheduled"},
         {"status": "uploading"},

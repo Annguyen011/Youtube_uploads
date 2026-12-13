@@ -46,7 +46,7 @@ Sau đó mở **http://localhost:5000**
 | Quản lý video | Xem video trên kênh và xóa video khi cần |
 | Tiến trình nền | Theo dõi batch hiện tại và xem lại các phiên trước |
 | Quản lý lịch cục bộ | Xem, xóa từng lịch hoặc chọn nhiều lịch chờ để xóa |
-| Tùy chọn giữ tệp | Tự xóa tệp tạm sau khi upload thành công |
+| Tự xóa sau khi đăng | Mặc định xóa riêng từng tệp ngay khi upload thành công; giữ nguyên tệp lỗi hoặc bị bỏ qua |
 
 ## Yêu cầu
 
@@ -76,7 +76,11 @@ chmod +x run.sh
 ./run.sh
 ```
 
+`./start.sh` sẽ tự khởi động lại instance cũ của chính ứng dụng nếu cổng 5000 đang bị chiếm. Script không dừng tiến trình của ứng dụng khác.
+
 Để dừng ứng dụng, quay lại cửa sổ terminal đang chạy và nhấn `Ctrl+C`.
+Bạn cũng có thể nhấn **Ngắt kết nối** trên thanh menu hoặc tại trang **Thiết lập**.
+Nút này dừng toàn bộ server Flask và các tác vụ nền, nên ứng dụng sẽ không tiếp tục chạy ngầm.
 
 > Ứng dụng mặc định chỉ lắng nghe trên `localhost:5000`. Đây là Flask development server, phù hợp để chạy cá nhân trên máy của bạn; không nên đưa trực tiếp ra Internet hoặc dùng như dịch vụ production.
 
@@ -127,7 +131,7 @@ Với lịch tự động, chọn múi giờ và ngày bắt đầu. Các video 
 
 ### Tệp sau khi upload
 
-Tùy chọn **Tự xóa file video tạm sau khi đăng thành công** chỉ xóa tệp cục bộ sau khi YouTube xác nhận upload thành công. Tệp được giữ lại nếu upload lỗi, bị bỏ qua do bộ lọc, hoặc đang chờ lịch cục bộ.
+Tùy chọn **Tự xóa riêng từng file ngay khi video đó đăng thành công** được bật mặc định. Mỗi tệp chỉ bị xóa sau khi YouTube xác nhận chính video đó upload thành công; video lỗi hoặc bị bỏ qua do bộ lọc được giữ lại. Với lịch cục bộ, tệp được giữ cho đến khi job upload thành công.
 
 ## AI gợi ý tiêu đề
 

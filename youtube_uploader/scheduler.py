@@ -9,12 +9,17 @@ Lưu ý: ứng dụng phải luôn chạy (không tắt terminal) thì lịch m�
 YouTube của trang upload.
 """
 import copy
+import errno
 import json
+import logging
+import os
 import threading
 import time
 from datetime import datetime
 
 import config
+
+_logger = logging.getLogger(__name__)
 
 
 class Scheduler:
@@ -139,14 +144,28 @@ class Scheduler:
                     import app_settings
                     delete_after = app_settings.read_settings().get("delete_after_upload")
                 if delete_after:
-                    import os
-                    if os.path.exists(job["path"]):
+                    try:
                         os.remove(job["path"])
-                    parent = os.path.dirname(job["path"])
-                    if os.path.isdir(parent) and not os.listdir(parent):
-                        os.rmdir(parent)
-            except OSError:
-                pass
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        parent = os.path.dirname(job["path"])
+                        try:
+                            os.rmdir(parent)
+                        except OSError as exc:
+                            if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY):
+                                _logger.warning(
+                                    "Đã upload thành công nhưng không xóa được "
+                                    "thư mục tạm %s: %s",
+                                    parent, exc,
+                                )
+            except OSError as exc:
+                warning = (
+                    "Upload thành công nhưng không xóa được file tạm; "
+                    f"file vẫn được giữ lại: {exc}"
+                )
+                self._update(job["id"], error=warning)
+                _logger.warning("%s (%s)", warning, job["path"])
         except Exception as exc:  # noqa: BLE001 - ghi lại lỗi để người dùng xem
             self._update(job["id"], status="error", error=str(exc))
             print(f"[Scheduler] Upload lỗi: {exc}")

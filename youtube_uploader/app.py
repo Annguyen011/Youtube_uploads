@@ -1,7 +1,9 @@
 """Web app upload & lập lịch video YouTube (Flask)."""
 import os
 import json
+import signal
 import tempfile
+import threading
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -29,7 +31,10 @@ app.secret_key = os.environ.get("SECRET_KEY", "upload-video-yt-secret")
 def inject_globals():
     """Cung cấp biến chung cho mọi template."""
     import yt_upload as yt
-    return {"yt_upload": yt}
+    return {
+        "yt_upload": yt,
+        "disconnect_available": "disconnect" in app.view_functions,
+    }
 
 # Lưu code_verifier (PKCE) theo state, phía server. Dùng dict này thay vì chỉ
 # cookie session, vì người dùng có thể mở app bằng 127.0.0.1 nhưng redirect URI
@@ -215,6 +220,18 @@ def logout():
         os.remove(config.TOKEN_FILE)
     flash("Đã đăng xuất khỏi tài khoản YouTube.", "success")
     return redirect(url_for("index"))
+
+
+@app.route("/disconnect", methods=["POST"])
+def disconnect():
+    """Dừng toàn bộ ứng dụng để server không tiếp tục chạy ngầm."""
+    def stop_server():
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    timer = threading.Timer(0.5, stop_server)
+    timer.daemon = True
+    timer.start()
+    return render_template("disconnected.html")
 
 
 @app.route("/upload", methods=["GET", "POST"])

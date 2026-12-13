@@ -92,9 +92,9 @@
     <div class="form-group">
       <label class="radio-opt" style="max-width:460px;">
         <input type="checkbox" id="delete-after-upload" name="delete_after_upload" value="1" {{ 'checked' if upload_settings and upload_settings.delete_after_upload }}>
-        Xóa video tạm sau khi đăng xong
+        Xóa riêng từng file ngay khi video đó đăng thành công
       </label>
-      <small class="muted">Áp dụng cho lần đăng này. Video đã đăng trên YouTube vẫn giữ nguyên. Với lập lịch cục bộ, file chỉ bị xóa sau khi job chạy xong.</small>
+      <small class="muted">Mặc định đã bật. Video lỗi hoặc bị bỏ qua sẽ được giữ lại. Với lập lịch cục bộ, file chỉ bị xóa sau khi job upload thành công.</small>
     </div>
 
     <div class="form-group">

@@ -110,6 +110,12 @@
       <button type="submit" class="btn btn-outline">Đăng xuất</button>
     </form>
     {% endif %}
+    {% if disconnect_available %}
+    <form method="post" action="{{ url_for('disconnect') }}" style="display:inline;"
+          onsubmit="return confirm('Ngắt kết nối và dừng ứng dụng?');">
+      <button type="submit" class="btn btn-danger">Ngắt kết nối ứng dụng</button>
+    </form>
+    {% endif %}
   </div>
 </div>
 
@@ -138,9 +144,9 @@
       <label class="radio-opt" style="cursor:pointer;">
         <input type="checkbox" name="delete_after_upload" value="1"
           {{ 'checked' if upload_settings.delete_after_upload }}>
-        Tự xóa file video tạm sau khi đăng thành công
+        Tự xóa riêng từng file ngay khi video đó đăng thành công
       </label>
-      <small class="muted">Giúp tiết kiệm dung lượng ổ đĩa. Video đã đăng trên YouTube vẫn giữ nguyên.</small>
+      <small class="muted">Mặc định đã bật. Video lỗi hoặc bị bỏ qua sẽ được giữ lại; lỗi ở video khác không ảnh hưởng việc xóa.</small>
     </div>
 
     <button type="submit" class="btn btn-primary">💾 Lưu tùy chọn upload</button>

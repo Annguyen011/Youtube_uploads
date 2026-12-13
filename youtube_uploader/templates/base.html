@@ -19,6 +19,12 @@
         <a href="{{ url_for('jobs_list') }}" class="{{ 'active' if request.endpoint == 'jobs_list' }}">Lịch upload</a>
         <a href="{{ url_for('logout') }}" class="btn-outline">Đăng xuất</a>
       {% endif %}
+      {% if disconnect_available %}
+        <form method="post" action="{{ url_for('disconnect') }}" class="disconnect-form"
+              onsubmit="return confirm('Ngắt kết nối và dừng ứng dụng?');">
+          <button type="submit" class="disconnect-btn">Ngắt kết nối</button>
+        </form>
+      {% endif %}
     </div>
   </nav>
 

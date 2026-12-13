@@ -8,7 +8,9 @@
 - Lưu trạng thái batch ra jobs/batches/*.json để xem lại sau khi restart.
 """
 import copy
+import errno
 import json
+import logging
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +28,7 @@ _batches = {}
 _executor = None
 _executor_lock = threading.Lock()
 _loaded = False
+_logger = logging.getLogger(__name__)
 
 _FINISHED = ("done", "error", "skipped")
 
@@ -33,13 +36,18 @@ _FINISHED = ("done", "error", "skipped")
 def cleanup_upload(path: str) -> None:
     """Xóa file video tạm và thư mục rỗng chứa nó (nếu có)."""
     try:
-        if os.path.exists(path):
-            os.remove(path)
-        parent = os.path.dirname(path)
-        if os.path.isdir(parent) and not os.listdir(parent):
-            os.rmdir(parent)
-    except OSError:
-        pass
+        os.remove(path)
+    except FileNotFoundError:
+        return
+    parent = os.path.dirname(path)
+    try:
+        os.rmdir(parent)
+    except OSError as exc:
+        if exc.errno not in (errno.ENOENT, errno.ENOTEMPTY):
+            _logger.warning(
+                "Đã xóa video nhưng không xóa được thư mục tạm %s: %s",
+                parent, exc,
+            )
 
 
 def _get_executor() -> ThreadPoolExecutor:
@@ -233,9 +241,19 @@ def _process_item(batch_id: str, idx: int) -> None:
                 publish_at=publish_at,
                 progress_cb=on_progress,
             )
+            cleanup_warning = None
             if delete_after:
-                cleanup_upload(path)
-            _finish_item(batch_id, idx, "done", url=url)
+                try:
+                    cleanup_upload(path)
+                except OSError as exc:
+                    cleanup_warning = (
+                        "Upload thành công nhưng không xóa được file tạm; "
+                        f"file vẫn được giữ lại: {exc}"
+                    )
+                    _logger.warning("%s (%s)", cleanup_warning, path)
+            _finish_item(
+                batch_id, idx, "done", error=cleanup_warning, url=url
+            )
     except yt_upload.UploadLimitExceeded as exc:
         with _lock:
             batch = _batches.get(batch_id)

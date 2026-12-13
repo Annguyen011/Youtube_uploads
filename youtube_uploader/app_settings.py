@@ -10,7 +10,7 @@ import os
 import config
 
 DEFAULTS = {
-    "delete_after_upload": False,
+    "delete_after_upload": True,
     "upload_filter": "all",
 }  # fmt: skip
 
