@@ -821,6 +821,117 @@ code {
 .upload-mini.error .um-bar > span { background: var(--err); }
 
 /* ==========================================================================
+   Prompt Builder
+   ========================================================================== */
+.prompt-builder {
+  background: linear-gradient(180deg, #fafbff, #fff);
+  border: 1px solid #dbe2f5;
+  border-radius: var(--radius);
+  padding: 20px;
+  margin: 16px 0;
+}
+.prompt-builder .section-title {
+  margin-top: 16px;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+.prompt-builder .section-title:first-child {
+  margin-top: 0;
+}
+.pb-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-family: inherit;
+  color: var(--text);
+  background: #fff;
+  transition: border-color .15s, box-shadow .15s;
+}
+.pb-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--ring);
+}
+.pb-input[type="number"] {
+  width: 100px;
+}
+.prompt-builder .radio-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.prompt-builder .radio-opt {
+  font-weight: 400;
+  font-size: 13.5px;
+  line-height: 1.5;
+  padding: 10px 12px;
+}
+.prompt-builder .radio-opt span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.prompt-builder .radio-opt strong {
+  font-weight: 600;
+  color: var(--text);
+}
+.prompt-builder .radio-opt small {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.prompt-builder textarea.pb-input {
+  min-height: 80px;
+  resize: vertical;
+  font-family: monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.prompt-builder .form-actions {
+  margin-top: 12px;
+}
+.prompt-builder #pb_generated_prompt {
+  background: #f8f9ff;
+  border-color: #dbe2f5;
+  color: var(--text);
+}
+.prompt-builder .table-wrap {
+  margin-top: 12px;
+}
+.prompt-builder .table {
+  font-size: 13px;
+}
+.prompt-builder .table th {
+  font-size: 11px;
+}
+.prompt-builder .btn-sm {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .prompt-builder .radio-opt {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px;
+  }
+  .prompt-builder .radio-opt span {
+    width: 100%;
+  }
+  .prompt-builder .radio-opt input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* ==========================================================================
    Responsive
    ========================================================================== */
 @media (max-width: 720px) {

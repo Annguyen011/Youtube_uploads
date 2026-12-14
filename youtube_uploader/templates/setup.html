@@ -186,15 +186,25 @@
         </select>
       </div>
       <div class="form-group">
-        <label for="ai_api_key">
-          API Key {% if ai_status.has_key %}<span class="badge badge-done">đã lưu</span>{% endif %}
-        </label>
-        <input type="password" id="ai_api_key" name="ai_api_key" placeholder="Để trống = giữ key đã lưu">
-        <small class="muted">
-          {% if ai_status.has_key %}Key đang được lưu. Để trống để <strong>giữ nguyên</strong> key cũ.{% else %}Chưa có key.{% endif %}
-          Nguồn hiện tại: <strong>{{ ai_status.provider_label }}</strong>.
-        </small>
+        <label for="ai_language">Ngôn ngữ tiêu đề</label>
+        <select id="ai_language" name="ai_language">
+          {% for code, lang in languages.items() %}
+          <option value="{{ code }}" {{ 'selected' if ai_status.language == code }}>
+            {{ lang.label }} ({{ lang.native }})
+          </option>
+          {% endfor %}
+        </select>
       </div>
+    </div>
+    <div class="form-group">
+      <label for="ai_api_key">
+        API Key {% if ai_status.has_key %}<span class="badge badge-done">đã lưu</span>{% endif %}
+      </label>
+      <input type="password" id="ai_api_key" name="ai_api_key" placeholder="Để trống = giữ key đã lưu">
+      <small class="muted">
+        {% if ai_status.has_key %}Key đang được lưu. Để trống để <strong>giữ nguyên</strong> key cũ.{% else %}Chưa có key.{% endif %}
+        Nguồn hiện tại: <strong>{{ ai_status.provider_label }}</strong>.
+      </small>
     </div>
 
     <div class="form-group">
@@ -216,13 +226,199 @@
       <small class="muted">
         Hỗ trợ biến: <code>{subject}</code> (chủ đề từ tên file),
         <code>{kind}</code> (Short/Long), <code>{duration}</code>, <code>{aspect}</code>,
-        <code>{tags}</code>, <code>{description}</code>.
+        <code>{tags}</code>, <code>{description}</code>, <code>{language}</code>.
         Kết quả <strong>LUÔN được cắt còn tối đa 100 ký tự</strong>.
       </small>
     </div>
 
     <button type="submit" class="btn btn-primary">💾 Lưu cấu hình AI</button>
   </form>
+
+  <hr style="margin: 20px 0; border-color: var(--border);">
+
+  <h4>🔧 Prompt Builder — Tạo prompt tối ưu tăng view</h4>
+  <p class="muted small">
+    Xây dựng prompt chuyên nghiệp bằng cách chọn các yếu tố đã chứng minh tăng CTR/view.
+    Prompt sẽ được tạo tự động dựa trên lựa chọn của bạn, sau đó có thể lưu để tái sử dụng.
+  </p>
+
+  <div id="prompt-builder" class="prompt-builder">
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label>Ngôn ngữ đích</label>
+        <select id="pb_language" class="pb-input">
+          {% for code, lang in languages.items() %}
+          <option value="{{ code }}" {{ 'selected' if code == 'vi' }}>
+            {{ lang.label }} ({{ lang.native }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Loại video chính</label>
+        <select id="pb_video_type" class="pb-input">
+          <option value="general">Chung (Short + Long)</option>
+          <option value="short">Short (≤ 3 phút, dọc)</option>
+          <option value="long">Video dài (Long)</option>
+          <option value="tutorial">Hướng dẫn / Tutorial</option>
+          <option value="review">Review / Đánh giá</option>
+          <option value="vlog">Vlog / Kể chuyện</option>
+          <option value="entertainment">Giải trí / Hài hước</option>
+          <option value="education">Giáo dục / Kiến thức</option>
+          <option value="news">Tin tức / Xu hướng</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section-title" style="margin-top: 16px; font-size: 14px;">🎯 Chọn chiến lược Hook (tăng CTR)</div>
+    <div class="radio-list" id="pb_hooks">
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="curiosity" checked>
+        <span>🤔 Tò mò / Curiosity Gap — "Bạn sẽ không tin...", "Bí mật mà ít ai biết"</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="benefit">
+        <span>💡 Lợi ích ngay / Instant Benefit — "Cách làm X trong 30 giây", "Mẹo tiết kiệm 50%"</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="fear">
+        <span>⚠️ Sợ hãi / FOMO — "Đừng bỏ lỡ", "Trước khi quá muộn", "Sai lầm 90% mắc phải"</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="authority">
+        <span>🏆 Uy tín / Authority — "Chuyên gia tiết lộ", "Theo nghiên cứu mới nhất", "Top 1% dùng"</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="story">
+        <span>📖 Kể chuyện / Storytelling — "Hành trình từ 0 đến...", "Câu chuyện thực tế..."</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="number">
+        <span>🔢 Con số cụ thể / Specific Numbers — "3 bước", "5 sai lầm", "10X hiệu quả"</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="controversial">
+        <span>🔥 Tranh cãi / Contrarian — "Tại sao mọi người sai về...", "Thực tế ngược đời..."</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_hook" value="visual">
+        <span>👁️ Trực quan / Visual Promise — "Xem kết quả cuối video", "So sánh trước/sau"</span>
+      </label>
+    </div>
+
+    <div class="section-title" style="margin-top: 16px; font-size: 14px;">📊 Yếu tố dữ liệu & Xu hướng (tăng view bền vững)</div>
+    <div class="radio-list" id="pb_data">
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_data" value="trending" checked>
+        <span>📈 Xu hướng YouTube — Tận dụng chủ đề/format đang hot tại VN</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_data" value="keywords">
+        <span>🔑 Từ khóa tìm kiếm nhiều — SEO title cho tìm kiếm tự nhiên</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_data" value="retention">
+        <span>⏱️ Tối ưu giữ chân — Hook ở giây đầu, pacing, open loop</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_data" value="click_through">
+        <span>🖱️ Tối ưu CTR — Power words, emotional triggers, curiosity gap</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_data" value="competitor">
+        <span>🎯 Phân tích đối thủ — Format title kênh cùng niche đang thành công</span>
+      </label>
+      <label class="radio-opt">
+        <input type="checkbox" name="pb_data" value="timing">
+        <span>🕐 Thời điểm đăng — Mốc giờ vàng, sự kiện seasonal, trend jacking</span>
+      </label>
+    </div>
+
+    <div class="section-title" style="margin-top: 16px; font-size: 14px;">✨ Cài đặt nâng cao</div>
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label for="pb_max_length">Độ dài tối đa (ký tự)</label>
+        <input type="number" id="pb_max_length" class="pb-input" value="100" min="50" max="150">
+      </div>
+      <div class="form-group">
+        <label for="pb_hashtag_count">Số hashtag</label>
+        <input type="number" id="pb_hashtag_count" class="pb-input" value="3" min="0" max="10">
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="pb_custom_instructions">Hướng dẫn tùy chỉnh thêm</label>
+      <textarea id="pb_custom_instructions" class="pb-input" rows="3" placeholder="Ví dụ: Luôn dùng giọng văn thân mật, tránh từ ngữ nhạy cảm, tập trung vào niche sức khỏe tâm thần..."></textarea>
+    </div>
+
+    <div class="form-actions" style="margin-top: 16px;">
+      <button type="button" id="pb_generate" class="btn btn-primary">🪄 Tạo Prompt</button>
+      <button type="button" id="pb_preview" class="btn btn-outline">👁️ Xem trước Prompt</button>
+    </div>
+
+    <div class="form-group" style="margin-top: 16px;">
+      <label for="pb_generated_prompt">Prompt đã tạo (có thể chỉnh sửa trước khi lưu)</label>
+      <textarea id="pb_generated_prompt" rows="10" style="font-family: monospace; width:100%;" readonly></textarea>
+    </div>
+
+    <div class="form-grid-2" style="margin-top: 12px;">
+      <div class="form-group">
+        <label for="pb_template_name">Tên mẫu prompt <span style="color: var(--err);">*</span></label>
+        <input type="text" id="pb_template_name" class="pb-input" placeholder="VD: health_psychology_vi, viral_short_en, tutorial_review_vi...">
+      </div>
+      <div class="form-group">
+        <label for="pb_template_desc">Mô tả (tùy chọn)</label>
+        <input type="text" id="pb_template_desc" class="pb-input" placeholder="Mô tả ngắn gọn để nhận diện sau này">
+      </div>
+    </div>
+
+    <div class="form-actions" style="margin-top: 12px;">
+      <button type="button" id="pb_save" class="btn btn-primary">💾 Lưu mẫu prompt</button>
+      <button type="button" id="pb_clear" class="btn btn-outline">🗑️ Xóa form</button>
+    </div>
+  </div>
+
+  <hr style="margin: 20px 0; border-color: var(--border);">
+
+  <h4>📋 Mẫu prompt đã lưu</h4>
+  <p class="muted small">Chọn một mẫu để nạp vào Prompt Builder hoặc xóa khi không cần nữa.</p>
+  {% if prompt_templates %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead>
+        <tr>
+          <th style="width: 30%;">Tên</th>
+          <th style="width: 15%;">Ngôn ngữ</th>
+          <th style="width: 35%;">Mô tả</th>
+          <th style="width: 10%;">Ngày tạo</th>
+          <th style="width: 10%;">Thao tác</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for name, tmpl in prompt_templates.items() %}
+        <tr>
+          <td><strong>{{ name }}</strong></td>
+          <td>{{ languages.get(tmpl.language, languages.vi).label }}</td>
+          <td class="muted small">{{ tmpl.description or '—' }}</td>
+          <td class="muted small">{{ tmpl.created_at[:10] if tmpl.created_at else '—' }}</td>
+          <td>
+            <div class="form-inline" style="gap: 6px;">
+              <button type="button" class="btn btn-sm btn-outline pb-load" data-name="{{ name }}">📥 Nạp</button>
+              <form method="post" style="display:inline;" onsubmit="return confirm('Xóa mẫu prompt này?');">
+                <input type="hidden" name="action" value="prompt_template_delete">
+                <input type="hidden" name="template_name" value="{{ name }}">
+                <button type="submit" class="btn btn-sm btn-danger">🗑️</button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Chưa có mẫu prompt nào. Hãy tạo mẫu đầu tiên ở Prompt Builder!</p>
+  {% endif %}
+
   <p class="muted small" style="margin-top:10px;">
     Lấy key miễn phí: <strong>Groq</strong> tại
     <a href="https://console.groq.com/keys" target="_blank">console.groq.com</a>,
@@ -252,6 +448,223 @@
       promptArea.value = presets[key].prompt;
     }
   });
+
+  // Prompt Builder Logic
+  const PB_HOOKS = {
+    curiosity: {
+      label: "Tò mò / Curiosity Gap",
+      instruction: "Tạo khoảng hổng tò mò: dùng cụm từ như 'Bạn sẽ không tin...', 'Bí mật mà ít ai biết', 'Điều gì xảy ra khi...', 'Tại sao...'. Khơi gợi sự tò mò mạnh mẽ ngay từ đầu."
+    },
+    benefit: {
+      label: "Lợi ích ngay / Instant Benefit",
+      instruction: "Cam kết lợi ích cụ thể, ngay lập tức: 'Cách làm X trong 30 giây', 'Mẹo tiết kiệm 50%', 'Học X trong 5 phút', 'Kết quả thấy ngay'."
+    },
+    fear: {
+      label: "Sợ hãi / FOMO",
+      instruction: "Kích hoạt nỗi sợ bỏ lỡ hoặc sai lầm: 'Đừng bỏ lỡ', 'Trước khi quá muộn', 'Sai lầm 90% người mắc phải', 'Cảnh báo: ...', 'Nếu bạn không...'."
+    },
+    authority: {
+      label: "Uy tín / Authority",
+      instruction: "Trích dẫn nguồn uy tín: 'Chuyên gia tiết lộ', 'Theo nghiên cứu mới nhất của [tổ chức]', 'Top 1% chuyên gia dùng', 'Bác sĩ/Đầu tư/Luật sư khuyên...'."
+    },
+    story: {
+      label: "Kể chuyện / Storytelling",
+      instruction: "Mở đầu bằng câu chuyện: 'Hành trình từ 0 đến...', 'Câu chuyện thực tế về...', 'Tôi đã thử... và kết quả...', 'Ngày đó tôi phát hiện...'."
+    },
+    number: {
+      label: "Con số cụ thể / Specific Numbers",
+      instruction: "Dùng con số chính xác: '3 bước', '5 sai lầm', '10X hiệu quả', '7 ngày', '100% hiệu quả', 'Tăng 300%'. Con số lẻ thường tốt hơn chẵn."
+    },
+    controversial: {
+      label: "Tranh cãi / Contrarian",
+      instruction: "Đặt ngược suy nghĩ phổ biến: 'Tại sao mọi người sai về...', 'Thực tế ngược đời:...', 'Đừng nghe lời khuyên này...', 'Sự thật mà ít ai dám nói...'."
+    },
+    visual: {
+      label: "Trực quan / Visual Promise",
+      instruction: "Hứa hẹn hình ảnh: 'Xem kết quả cuối video', 'So sánh trước/sau', 'Demo trực tiếp', 'Cận cảnh chi tiết', 'Quay thực tế không cắt'."
+    }
+  };
+
+  const PB_DATA = {
+    trending: "Tận dụng chủ đề, format, từ khóa đang hot trên YouTube Việt Nam. AI sẽ tham khảo xu hướng thực tế khi tạo tiêu đề.",
+    keywords: "Tối ưu từ khóa tìm kiếm (SEO): đặt từ khóa chính ở đầu title, dùng từ khóa liên quan (LSI), cân bằng tự nhiên.",
+    retention: "Tối ưu giữ chân người xem: hook mạnh giây 1-3, open loop (để câu hỏi không trả lời ngay), pacing nhanh, cliffhanger.",
+    click_through: "Tối ưu CTR: power words (miễn phí, bí mật, siêu, cực, đỉnh), emotional triggers (sợ, háo hức, tò mò, tự hào), curiosity gap.",
+    competitor: "Phân tích title kênh đối thủ cùng niche: format title họ dùng, hook nào hiệu quả, độ dài, vị trí từ khóa.",
+    timing: "Tận dụng thời điểm: giờ vàng (19-22h VN), sự kiện seasonal (Tết, Valentine, Back-to-school), trend jacking (bắt trend ngay)."
+  };
+
+  const PB_VIDEO_TYPES = {
+    general: "Video chung, không chuyên biệt. Prompt cân bằng mọi yếu tố.",
+    short: "YouTube Shorts (≤60s, dọc): hook cực nhanh, visual-first, loopable, hashtag #Shorts.",
+    long: "Video dài (Long): có thể chi tiết hơn, SEO title quan trọng, structure rõ ràng.",
+    tutorial: "Hướng dẫn/Tutorial: 'Cách làm...', 'Bước 1-2-3', từ khóa 'hướng dẫn', 'tutorial', kết quả rõ ràng.",
+    review: "Review/Đánh giá: 'Review chi tiết...', 'So sánh...', 'Có nên mua...', 'Ưu/nhược điểm', uy tín quan trọng.",
+    vlog: "Vlog/Kể chuyện: cá nhân, chân thật, 'Hôm nay tôi...', 'Chia sẻ...', 'Cảm xúc', kết nối người xem.",
+    entertainment: "Giải trí/Hài hước: 재미, shock, twist, meme, relatable, ngắn gọn, viral potential.",
+    education: "Giáo dục/Kiến thức: 'Học...', 'Hiểu về...', 'Giải thích...', authority, structure, actionable.",
+    news: "Tin tức/Xu hướng: 'Vừa mới...', 'Cập nhật...', 'Breaking', timeliness, facts, credibility."
+  };
+
+  function generatePrompt() {
+    const language = document.getElementById('pb_language').value;
+    const videoType = document.getElementById('pb_video_type').value;
+    const maxLength = document.getElementById('pb_max_length').value;
+    const hashtagCount = document.getElementById('pb_hashtag_count').value;
+    const customInstructions = document.getElementById('pb_custom_instructions').value.trim();
+
+    const selectedHooks = Array.from(document.querySelectorAll('input[name="pb_hook"]:checked')).map(cb => cb.value);
+    const selectedData = Array.from(document.querySelectorAll('input[name="pb_data"]:checked')).map(cb => cb.value);
+
+    const langInfo = {{ languages | tojson }};
+    const langLabel = langInfo[language]?.label || 'Tiếng Việt';
+    const langNative = langInfo[language]?.native || 'Tiếng Việt';
+
+    let prompt = `Viết MỘT tiêu đề ${langLabel} (${langNative}) THẬT HẤP DẪN, gây tò mò, hook mạnh, `;
+    prompt += `kèm ${hashtagCount} hashtag ở cuối, TỐI ĐA ${maxLength} ký tự. `;
+
+    // Video type instruction
+    prompt += `\nLoại video: ${PB_VIDEO_TYPES[videoType] || PB_VIDEO_TYPES.general}. `;
+
+    // Hook strategies
+    if (selectedHooks.length > 0) {
+      prompt += '\nCHIẾN LƯỢC HOOK (bắt buộc áp dụng ít nhất 1):\n';
+      selectedHooks.forEach((h, i) => {
+        const hook = PB_HOOKS[h];
+        prompt += `${i + 1}. ${hook.label}: ${hook.instruction}\n`;
+      });
+    }
+
+    // Data/trend strategies
+    if (selectedData.length > 0) {
+      prompt += '\nYẾU TỐ DỮ LIỆU & XU HƯỚNG (tích hợp tự nhiên):\n';
+      selectedData.forEach((d, i) => {
+        prompt += `${i + 1}. ${PB_DATA[d]}\n`;
+      });
+    }
+
+    // Variables
+    prompt += '\nDữ liệu video (sẽ được điền tự động):\n';
+    prompt += '- Chủ đề: {subject}\n';
+    prompt += '- Định dạng: {kind}\n';
+    prompt += '- Thời lượng: {duration}s, tỉ lệ {aspect}\n';
+    prompt += '- Tags: {tags}\n';
+    prompt += '- Mô tả: {description}\n';
+
+    // Custom instructions
+    if (customInstructions) {
+      prompt += `\nHƯỚNG DẪN TÙY CHỈNH:\n${customInstructions}\n`;
+    }
+
+    prompt += '\nQUY TẮC BẮT BUỘC:\n';
+    prompt += '1. TUYỆT ĐỐI KHÔNG chào hỏi, KHÔNG giải thích, KHÔNG viết thêm từ nào ngoài tiêu đề.\n';
+    prompt += `2. Độ dài TUYỆT ĐỐI ≤ ${maxLength} ký tự (tính cả hashtag).\n`;
+    prompt += `3. Có đúng ${hashtagCount} hashtag liên quan ở cuối.\n`;
+    prompt += '4. Ưu tiên nội dung thực tế trong video; tên file chỉ tham khảo.\n';
+    prompt += '5. Loại bỏ hoàn toàn số lượt xem, tương tác, ID thừa nếu có trong dữ liệu đầu vào.\n';
+
+    return prompt.trim();
+  }
+
+  function updatePreview() {
+    const prompt = generatePrompt();
+    document.getElementById('pb_generated_prompt').value = prompt;
+  }
+
+  // Event listeners
+  document.getElementById('pb_generate').addEventListener('click', updatePreview);
+  document.getElementById('pb_preview').addEventListener('click', updatePreview);
+
+  // Auto-update preview when inputs change
+  ['pb_language', 'pb_video_type', 'pb_max_length', 'pb_hashtag_count', 'pb_custom_instructions'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('input', updatePreview);
+  });
+  document.querySelectorAll('input[name="pb_hook"], input[name="pb_data"]').forEach(cb => {
+    cb.addEventListener('change', updatePreview);
+  });
+
+  // Load template
+  document.querySelectorAll('.pb-load').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const name = btn.dataset.name;
+      try {
+        const res = await fetch(`/api/prompt_template/${encodeURIComponent(name)}`);
+        const data = await res.json();
+        if (data.ok && data.template) {
+          document.getElementById('pb_language').value = data.template.language || 'vi';
+          document.getElementById('pb_template_name').value = name;
+          document.getElementById('pb_template_desc').value = data.template.description || '';
+          document.getElementById('pb_generated_prompt').value = data.template.prompt;
+          updatePreview();
+          // Scroll to builder
+          document.getElementById('prompt-builder').scrollIntoView({ behavior: 'smooth' });
+        }
+      } catch (e) {
+        console.error('Load template error:', e);
+      }
+    });
+  });
+
+  // Save template
+  document.getElementById('pb_save').addEventListener('click', async () => {
+    const name = document.getElementById('pb_template_name').value.trim();
+    const prompt = document.getElementById('pb_generated_prompt').value.trim();
+    const language = document.getElementById('pb_language').value;
+    const description = document.getElementById('pb_template_desc').value.trim();
+
+    if (!name) {
+      alert('Vui lòng nhập tên mẫu prompt!');
+      return;
+    }
+    if (!prompt) {
+      alert('Vui lòng tạo prompt trước (bấm "Tạo Prompt" hoặc "Xem trước")!');
+      return;
+    }
+
+    try {
+      const res = await fetch('/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          action: 'prompt_template_save',
+          template_name: name,
+          template_prompt: prompt,
+          template_language: language,
+          template_description: description
+        })
+      });
+      // Reload page to show updated list
+      window.location.reload();
+    } catch (e) {
+      console.error('Save template error:', e);
+      alert('Lỗi khi lưu mẫu prompt!');
+    }
+  });
+
+  // Clear form
+  document.getElementById('pb_clear').addEventListener('click', () => {
+    document.getElementById('pb_template_name').value = '';
+    document.getElementById('pb_template_desc').value = '';
+    document.getElementById('pb_generated_prompt').value = '';
+    document.getElementById('pb_custom_instructions').value = '';
+    document.getElementById('pb_max_length').value = '100';
+    document.getElementById('pb_hashtag_count').value = '3';
+    document.getElementById('pb_language').value = 'vi';
+    document.getElementById('pb_video_type').value = 'general';
+    // Uncheck all hooks except curiosity
+    document.querySelectorAll('input[name="pb_hook"]').forEach(cb => {
+      cb.checked = cb.value === 'curiosity';
+    });
+    // Check default data options
+    document.querySelectorAll('input[name="pb_data"]').forEach(cb => {
+      cb.checked = ['trending', 'keywords'].includes(cb.value);
+    });
+    updatePreview();
+  });
+
+  // Initial preview
+  updatePreview();
 </script>
 
 {% endblock %}

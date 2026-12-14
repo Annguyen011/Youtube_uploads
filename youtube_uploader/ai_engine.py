@@ -5,6 +5,9 @@ Hỗ trợ các chế độ (cấu hình ở trang Thiết lập -> AI):
   - gemini    : dùng Gemini 3.5 Flash-Lite (miễn phí có giới hạn), cần API key
   - openai    : dùng OpenAI, cần OPENAI_API_KEY
 Khi có key nhưng gọi lỗi, tự động fallback về heuristic.
+
+Hỗ trợ đa ngôn ngữ: Tiếng Việt, Tiếng Anh, Tiếng Nhật, Tiếng Hàn, Tiếng Trung, v.v.
+Hỗ trợ mẫu prompt do người dùng tạo và lưu (Prompt Builder).
 """
 import base64
 import json
@@ -61,17 +64,117 @@ def _provider_meta(name: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Hỗ trợ đa ngôn ngữ cho tiêu đề
+# ---------------------------------------------------------------------------
+LANGUAGES = {
+    "vi": {"label": "Tiếng Việt", "code": "vi", "native": "Tiếng Việt"},
+    "en": {"label": "Tiếng Anh", "code": "en", "native": "English"},
+    "ja": {"label": "Tiếng Nhật", "code": "ja", "native": "日本語"},
+    "ko": {"label": "Tiếng Hàn", "code": "ko", "native": "한국어"},
+    "zh": {"label": "Tiếng Trung (Giản thể)", "code": "zh", "native": "中文"},
+    "zh-TW": {"label": "Tiếng Trung (Phồn thể)", "code": "zh-TW", "native": "繁體中文"},
+    "th": {"label": "Tiếng Thái", "code": "th", "native": "ไทย"},
+    "id": {"label": "Tiếng Indonesia", "code": "id", "native": "Bahasa Indonesia"},
+    "ms": {"label": "Tiếng Malaysia", "code": "ms", "native": "Bahasa Melayu"},
+    "tl": {"label": "Tiếng Tagalog", "code": "tl", "native": "Tagalog"},
+    "fr": {"label": "Tiếng Pháp", "code": "fr", "native": "Français"},
+    "de": {"label": "Tiếng Đức", "code": "de", "native": "Deutsch"},
+    "es": {"label": "Tiếng Tây Ban Nha", "code": "es", "native": "Español"},
+    "pt": {"label": "Tiếng Bồ Đào Nha", "code": "pt", "native": "Português"},
+    "ru": {"label": "Tiếng Nga", "code": "ru", "native": "Русский"},
+    "ar": {"label": "Tiếng Ả Rập", "code": "ar", "native": "العربية"},
+    "hi": {"label": "Tiếng Hindi", "code": "hi", "native": "हिन्दी"},
+}
+
+
+# ---------------------------------------------------------------------------
+# Quản lý mẫu prompt do người dùng tạo (Prompt Builder)
+# ---------------------------------------------------------------------------
+def read_prompt_templates() -> dict:
+    """Đọc danh sách mẫu prompt đã lưu."""
+    try:
+        with open(config.PROMPT_TEMPLATES_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def write_prompt_templates(templates: dict) -> None:
+    """Lưu danh sách mẫu prompt."""
+    import os
+    os.makedirs(config.CONFIG_DIR, exist_ok=True)
+    with open(config.PROMPT_TEMPLATES_FILE, "w", encoding="utf-8") as f:
+        json.dump(templates, f, ensure_ascii=False, indent=2)
+
+
+def save_prompt_template(name: str, prompt: str, language: str = "vi",
+                         description: str = "") -> None:
+    """Lưu một mẫu prompt mới hoặc cập nhật mẫu đã có."""
+    templates = read_prompt_templates()
+    templates[name] = {
+        "prompt": prompt,
+        "language": language,
+        "description": description,
+        "created_at": __import__("datetime").datetime.now().isoformat(),
+    }
+    write_prompt_templates(templates)
+
+
+def delete_prompt_template(name: str) -> bool:
+    """Xóa một mẫu prompt. Trả về True nếu xóa thành công."""
+    templates = read_prompt_templates()
+    if name in templates:
+        del templates[name]
+        write_prompt_templates(templates)
+        return True
+    return False
+
+
+def get_prompt_template(name: str) -> dict | None:
+    """Lấy chi tiết một mẫu prompt theo tên."""
+    templates = read_prompt_templates()
+    return templates.get(name)
+
+
+# ---------------------------------------------------------------------------
 # Cấu hình AI (đọc/ghi config/ai.json)
 # ---------------------------------------------------------------------------
 # Prompt mặc định. Hỗ trợ các biến: {subject}, {kind}, {duration}, {aspect},
-# {tags}, {description}. Kết quả LUÔN được cắt còn tối đa 100 ký tự.
+# {tags}, {description}, {language}. Kết quả LUÔN được cắt còn tối đa 100 ký tự.
 DEFAULT_PROMPT = (
-    "Viết MỘT tiêu đề tiếng Việt THẬT HẤP DẪN, gây tò mò, dùng hook mạnh, "
+    "Viết MỘT tiêu đề {language} THẬT HẤP DẪN, gây tò mò, dùng hook mạnh, "
     "kèm 2-3 hashtag ở cuối, TỐI ĐA 100 ký tự. Nếu có khung hình, ưu tiên "
     "nội dung thực tế trong video; tên file chỉ để tham khảo.\n"
     "Chủ đề: {subject}\nĐịnh dạng: {kind}\nThời lượng: {duration}s, tỉ lệ {aspect}\n"
     "Tags: {tags}\nMô tả: {description}"
 )
+
+# Prompt theo ngôn ngữ (dùng khi không có prompt tùy chỉnh)
+LANGUAGE_PROMPTS = {
+    "vi": "Viết MỘT tiêu đề tiếng Việt THẬT HẤP DẪN, gây tò mò, dùng hook mạnh, kèm 2-3 hashtag ở cuối, TỐI ĐA 100 ký tự.",
+    "en": "Write ONE catchy English title that sparks curiosity, uses strong hooks, includes 2-3 hashtags at the end, MAX 100 characters.",
+    "ja": "日本語で魅力的なタイトルを1つ書いてください。好奇心を刺激し、強いフックを使い、最後に2-3個のハッシュタグをつけ、最大100文字以内。",
+    "ko": "한국어로 매력적인 제목 1개를 작성하세요. 호기심을 자극하고 강력한 훅을 사용하며, 끝에 2-3개 해시태그 포함, 최대 100자.",
+    "zh": "写一个中文吸引人的标题，激发好奇心，使用强钩子，结尾加2-3个标签，最多100字。",
+    "zh-TW": "寫一個中文吸引人的標題，激發好奇心，使用強鉤子，結尾加2-3個標籤，最多100字。",
+    "th": "เขียนหัวข้อภาษาไทยที่ดึงดูดใจ สร้างความอยากรู้ ใช้ hook แข็งแกรง พร้อมแฮชแท็ก 2-3 ตัวท้ายสุด ไม่เกิน 100 ตัวอักษร",
+    "id": "Tulis SATU judul Bahasa Indonesia yang menarik, memicu rasa ingin tahu, gunakan hook kuat, sertakan 2-3 hashtag di akhir, MAKS 100 karakter.",
+    "ms": "Tulis SATU tajuk Bahasa Melayu yang menarik, mencetuskan rasa ingin tahu, gunakan hook kuat, sertakan 2-3 hashtag di hujung, MAKS 100 aksara.",
+    "tl": "Sulat ang ISA na nakakakitang pamagat sa Tagalog, pukawin ang kawili-wili, gamit ang malakas na hook, ilagay ang 2-3 hashtag sa dulo, MAX 100 character.",
+    "fr": "Écrivez UN titre en français TRÈS ACCROCHEUR, qui suscite la curiosité, avec des hooks forts, 2-3 hashtags à la fin, MAX 100 caractères.",
+    "de": "Schreiben Sie EINEN fesselnden deutschen Titel, der Neugier weckt, starke Hooks nutzt, 2-3 Hashtags am Ende, MAX 100 Zeichen.",
+    "es": "Escriba UN título en español MUY ATRACTIVO, que despierte curiosidad, use hooks fuertes, 2-3 hashtags al final, MÁX 100 caracteres.",
+    "pt": "Escreva UM título em português MUITO ATRAENTE, que desperte curiosidade, use hooks fortes, 2-3 hashtags no final, MÁX 100 caracteres.",
+    "ru": "Напишите ОДИН привлекательный заголовок на русском, вызывающий любопытство, с сильными хуками, 2-3 хэштега в конце, МАКС 100 символов.",
+    "ar": "اكتب عنواناً واحداً باللغة العربية جذاباً جداً، يثير الفضول، يستخدم خطافات قوية، مع 2-3 هاشتاق في النهاية، بحد أقصى 100 حرف.",
+    "hi": "हिंदी में एक आकर्षक शीर्षक लिखें जो जिज्ञासा जगाए, मजबूत हुक का उपयोग करे, अंत में 2-3 हैशटैग हों, अधिकतम 100 अक्षर।",
+}
+
+
+def _get_language_prompt(lang_code: str) -> str:
+    """Lấy prompt mặc định cho ngôn ngữ, fallback về tiếng Việt."""
+    return LANGUAGE_PROMPTS.get(lang_code, LANGUAGE_PROMPTS["vi"])
+
 
 # Prompt chuyên kênh sức khỏe / tâm lý học (do người dùng cung cấp)
 SUC_KHOE_PROMPT = (
@@ -115,12 +218,14 @@ def read_ai_config() -> dict:
         return {"provider": "heuristic", "api_key": "", "prompt": ""}
 
 
-def write_ai_config(provider: str, api_key: str, prompt: str = None) -> None:
+def write_ai_config(provider: str, api_key: str, prompt: str = None, language: str = None) -> None:
     import os
     os.makedirs(config.CONFIG_DIR, exist_ok=True)
     data = {"provider": provider, "api_key": api_key}
     if prompt is not None:
         data["prompt"] = prompt
+    if language is not None:
+        data["language"] = language
     with open(config.AI_CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
@@ -135,6 +240,7 @@ def ai_config_status() -> dict:
         "has_key": bool(cfg.get("api_key", "")),
         "kind": meta.get("kind"),
         "prompt": cfg.get("prompt", ""),
+        "language": cfg.get("language", "vi"),
     }
 
 
@@ -174,12 +280,14 @@ def clean_title(text: str, limit: int = 100) -> str:
     return cut.rstrip(" ,|-—–:.!")
 
 
-def _fill_prompt(template: str, probe: dict, filename: str, tags, description: str) -> str:
+def _fill_prompt(template: str, probe: dict, filename: str, tags, description: str,
+                 language: str = "vi") -> str:
     """Thay các biến trong prompt bằng dữ liệu thực của video.
 
     Luôn lọc bỏ số lượt xem / tương tác / ID thừa trước khi đưa vào prompt.
     """
     kind = "Short" if probe.get("kind") == "short" else "Long"
+    lang_label = LANGUAGES.get(language, LANGUAGES["vi"])["label"]
     clean_tags = ", ".join(_strip_metrics(t) for t in (tags or []) if _strip_metrics(t))
     clean_desc = _strip_metrics(description or "")
     return (template
@@ -188,7 +296,8 @@ def _fill_prompt(template: str, probe: dict, filename: str, tags, description: s
             .replace("{duration}", str(int(probe.get("duration", 0) or 0)))
             .replace("{aspect}", str(probe.get("aspect", "?")))
             .replace("{tags}", clean_tags)
-            .replace("{description}", clean_desc[:200]))
+            .replace("{description}", clean_desc[:200])
+            .replace("{language}", lang_label))
 
 
 # ---------------------------------------------------------------------------
@@ -347,6 +456,10 @@ def _call_api_provider(provider, api_key, probe, filename, tags, description,
     aspect = probe.get("aspect", "?")
     subject = _clean_words(filename)
 
+    cfg = read_ai_config()
+    language = cfg.get("language", "vi")
+    lang_label = LANGUAGES.get(language, LANGUAGES["vi"])["label"]
+
     system = (
         "Bạn là chuyên gia viết tiêu đề YouTube hấp dẫn. "
         f"{_video_grounding_instruction(video_frames)} "
@@ -357,7 +470,7 @@ def _call_api_provider(provider, api_key, probe, filename, tags, description,
     clean_tags = ", ".join(_strip_metrics(tag) for tag in (tags or []))
     clean_description = _strip_metrics(description or "")
     user = (
-        f"Viết 5 tiêu đề tiếng Việt THẬT HẤP DẪN, gây tò mò, hook mạnh, "
+        f"Viết 5 tiêu đề {lang_label} THẬT HẤP DẪN, gây tò mò, hook mạnh, "
         f"mỗi tiêu đề TỐI ĐA 100 ký tự và kèm 2-3 hashtag ở cuối.\n"
         f"Chủ đề: {subject}\nĐịnh dạng: {'Short dọc' if kind == 'short' else 'Long ngang'}\n"
         f"Thời lượng: {duration:.0f}s, tỉ lệ {aspect}\n"
@@ -379,7 +492,8 @@ def _call_api_single(provider, api_key, probe, filename, tags, description,
     # Dùng prompt tùy chỉnh nếu người dùng đã đặt ở trang Thiết lập
     cfg = read_ai_config()
     prompt = (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
-    user = _fill_prompt(prompt, probe, filename, tags, description)
+    language = cfg.get("language", "vi")
+    user = _fill_prompt(prompt, probe, filename, tags, description, language)
     user = _add_trend_context(user, trends)
     titles = _call_provider_text(provider, api_key, system, user, video_frames)
     return titles[0] if titles else ""

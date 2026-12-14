@@ -20,6 +20,9 @@ JOBS_FILE = os.path.join(BASE_DIR, "jobs", "jobs.json")
 # Cấu hình AI gợi ý tiêu đề (provider + api key), lưu ở trang Thiết lập
 AI_CONFIG_FILE = os.path.join(CONFIG_DIR, "ai.json")
 
+# Mẫu prompt tiêu đề do người dùng lưu (tên + nội dung + ngôn ngữ)
+PROMPT_TEMPLATES_FILE = os.path.join(CONFIG_DIR, "prompt_templates.json")
+
 # Tùy chọn upload (tự xóa file sau khi đăng, chỉ đăng Short/Long)
 SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
 

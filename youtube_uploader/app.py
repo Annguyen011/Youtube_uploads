@@ -120,13 +120,54 @@ def setup():
                         or "heuristic")
             api_key = (request.form.get("ai_api_key", "") or "").strip()
             prompt = (request.form.get("ai_prompt", "") or "").strip()
+            language = (request.form.get("ai_language", "vi") or "vi").strip()
 
             # Nếu ô key để trống (mặc định) -> GIỮ NGUYÊN key đã lưu, không ghi đè
             if not api_key:
                 api_key = ai_engine.read_ai_config().get("api_key", "")
 
-            ai_engine.write_ai_config(provider, api_key, prompt)
+            ai_engine.write_ai_config(provider, api_key, prompt, language)
             flash("Đã lưu cấu hình AI!", "success")
+            return redirect(url_for("setup"))
+
+        # Lưu ngôn ngữ cho tiêu đề AI
+        if action == "ai_language":
+            language = (request.form.get("ai_language", "vi") or "vi").strip()
+            cfg = ai_engine.read_ai_config()
+            ai_engine.write_ai_config(
+                cfg.get("provider", "heuristic"),
+                cfg.get("api_key", ""),
+                cfg.get("prompt", ""),
+                language,
+            )
+            flash("Đã lưu ngôn ngữ tiêu đề!", "success")
+            return redirect(url_for("setup"))
+
+        # Lưu mẫu prompt (Prompt Builder)
+        if action == "prompt_template_save":
+            name = (request.form.get("template_name", "") or "").strip()
+            prompt = (request.form.get("template_prompt", "") or "").strip()
+            language = (request.form.get("template_language", "vi") or "vi").strip()
+            description = (request.form.get("template_description", "") or "").strip()
+
+            if not name:
+                flash("Vui lòng nhập tên mẫu prompt.", "error")
+                return redirect(url_for("setup"))
+            if not prompt:
+                flash("Vui lòng nhập nội dung prompt.", "error")
+                return redirect(url_for("setup"))
+
+            ai_engine.save_prompt_template(name, prompt, language, description)
+            flash(f"Đã lưu mẫu prompt '{name}'!", "success")
+            return redirect(url_for("setup"))
+
+        # Xóa mẫu prompt
+        if action == "prompt_template_delete":
+            name = (request.form.get("template_name", "") or "").strip()
+            if name and ai_engine.delete_prompt_template(name):
+                flash(f"Đã xóa mẫu prompt '{name}'.", "success")
+            else:
+                flash("Không tìm thấy mẫu prompt để xóa.", "error")
             return redirect(url_for("setup"))
 
         # Mặc định: lưu client_secrets.json vừa dán
@@ -158,7 +199,19 @@ def setup():
         "setup.html", status=status, channel=channel, error=error,
         existing="", ai_status=ai_status, presets=ai_engine.PROMPT_PRESETS,
         upload_settings=app_settings.read_settings(),
+        languages=ai_engine.LANGUAGES,
+        prompt_templates=ai_engine.read_prompt_templates(),
     )
+
+
+@app.route("/api/prompt_template/<name>")
+def get_prompt_template(name: str):
+    """API lấy chi tiết một mẫu prompt theo tên."""
+    template = ai_engine.get_prompt_template(name)
+    if template:
+        return jsonify({"ok": True, "template": template})
+    return jsonify({"ok": False, "error": "Không tìm thấy mẫu prompt"}), 404
+
 
 @app.route("/login")
 def login_start():
