@@ -8,6 +8,15 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('yt_studio_theme');
+        var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+        document.documentElement.setAttribute('data-theme', theme);
+      } catch (e) {}
+    })();
+  </script>
 </head>
 <body>
   <nav class="navbar">
@@ -79,6 +88,7 @@
           <button type="submit" class="disconnect-btn">Tắt app</button>
         </form>
       {% endif %}
+      <button type="button" class="theme-toggle" id="theme-toggle" title="Chuyển giao diện sáng / tối" aria-label="Chuyển giao diện sáng / tối">🌙</button>
     </div>
   </nav>
 
@@ -120,6 +130,22 @@
           menu.classList.remove('open');
           trigger.setAttribute('aria-expanded', 'false');
         }
+      });
+    })();
+    (function () {
+      const btn = document.getElementById('theme-toggle');
+      if (!btn) return;
+      function syncIcon() {
+        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+        btn.textContent = isDark ? '☀️' : '🌙';
+        btn.title = isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
+      }
+      syncIcon();
+      btn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try { localStorage.setItem('yt_studio_theme', next); } catch (e) {}
+        syncIcon();
       });
     })();
   </script>
