@@ -8,8 +8,12 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 CONFIG_DIR = os.path.join(BASE_DIR, "config")
 CLIENT_SECRETS_FILE = os.path.join(CONFIG_DIR, "client_secrets.json")
 
-# File lưu token OAuth sau khi đăng nhập
+# File lưu token OAuth sau khi đăng nhập (tài khoản đang hoạt động)
 TOKEN_FILE = os.path.join(CONFIG_DIR, "token.json")
+
+# Lưu danh sách nhiều tài khoản/kênh đã đăng nhập để chuyển nhanh
+ACCOUNTS_FILE = os.path.join(CONFIG_DIR, "accounts.json")
+TOKENS_DIR = os.path.join(CONFIG_DIR, "tokens")
 
 # Nơi lưu video tạm khi upload xong có thể xóa hoặc giữ
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")

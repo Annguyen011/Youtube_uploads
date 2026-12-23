@@ -1,7 +1,10 @@
 """Xác thực OAuth 2.0 và upload video lên YouTube qua Data API v3."""
 import json
 import os
+import re
+import shutil
 import threading
+from datetime import datetime
 
 import googleapiclient.discovery
 from google.auth.exceptions import RefreshError
@@ -114,11 +117,13 @@ def _load_credentials_locked():
     return creds
 
 
-def save_credentials(creds) -> None:
+def save_credentials(creds, sync_active: bool = True) -> None:
     """Lưu credentials xuống file token.json (ghi nguyên tử để tránh file rỗng).
 
     Chấp nhận cả google.oauth2.credentials.Credentials (có to_json())
     lẫn dict/Mapping (trường hợp fetch_token trả OAuth2Token).
+    Đặt sync_active=False khi vừa đăng nhập tài khoản mới để tránh ghi đè
+    bản sao token của tài khoản cũ trước khi remember_current_account() chạy.
     """
     os.makedirs(config.CONFIG_DIR, exist_ok=True)
 
@@ -134,6 +139,153 @@ def save_credentials(creds) -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(payload)
     os.replace(tmp, config.TOKEN_FILE)
+
+    # Đồng bộ bản sao token của tài khoản đang hoạt động khi refresh token.
+    if sync_active:
+        try:
+            reg = _read_accounts_registry()
+            active_id = reg.get("active_id")
+            if active_id and active_id in reg.get("accounts", {}):
+                _write_account_token(active_id, payload)
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Quản lý nhiều tài khoản đã nhớ (chuyển nhanh 1 click)
+# ---------------------------------------------------------------------------
+def _safe_account_id(raw_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]", "_", str(raw_id or "")).strip("_") or "default"
+
+
+def _account_token_path(account_id: str) -> str:
+    safe_id = _safe_account_id(account_id)
+    return os.path.join(getattr(config, "TOKENS_DIR", os.path.join(config.CONFIG_DIR, "tokens")), f"{safe_id}.json")
+
+
+def _accounts_file_path() -> str:
+    return getattr(config, "ACCOUNTS_FILE", os.path.join(config.CONFIG_DIR, "accounts.json"))
+
+
+def _read_accounts_registry() -> dict:
+    data = _safe_read_json(_accounts_file_path())
+    if not isinstance(data, dict):
+        return {"active_id": None, "accounts": {}}
+    accounts = data.get("accounts")
+    if not isinstance(accounts, dict):
+        accounts = {}
+    return {"active_id": data.get("active_id"), "accounts": accounts}
+
+
+def _write_accounts_registry(reg: dict) -> None:
+    os.makedirs(config.CONFIG_DIR, exist_ok=True)
+    path = _accounts_file_path()
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(reg, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _write_account_token(account_id: str, payload: str) -> str:
+    path = _account_token_path(account_id)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(payload)
+    os.replace(tmp, path)
+    return path
+
+
+def remember_current_account(channel: dict = None) -> dict | None:
+    """Lưu tài khoản hiện đang đăng nhập vào danh sách tài khoản đã nhớ."""
+    if not _token_file_valid(config.TOKEN_FILE):
+        return None
+    if channel is None:
+        try:
+            channel = get_channel_info()
+        except Exception:  # noqa: BLE001
+            return None
+    raw_id = channel.get("id") or channel.get("title") or "default"
+    account_id = _safe_account_id(raw_id)
+    with open(config.TOKEN_FILE, "r", encoding="utf-8") as f:
+        payload = f.read()
+    _write_account_token(account_id, payload)
+    reg = _read_accounts_registry()
+    reg["accounts"][account_id] = {
+        "id": account_id,
+        "title": channel.get("title") or "Kênh YouTube",
+        "videoCount": channel.get("videoCount", 0),
+        "last_used": datetime.now().isoformat(timespec="seconds"),
+    }
+    reg["active_id"] = account_id
+    _write_accounts_registry(reg)
+    return reg["accounts"][account_id]
+
+
+def list_saved_accounts() -> tuple:
+    """Trả về (danh_sách_tài_khoản_hợp_lệ, active_id)."""
+    reg = _read_accounts_registry()
+    active_id = reg.get("active_id") if is_authenticated() else None
+    items = []
+    for acc_id, meta in reg.get("accounts", {}).items():
+        if not isinstance(meta, dict):
+            continue
+        token_path = _account_token_path(acc_id)
+        if not _token_file_valid(token_path):
+            continue
+        items.append({
+            "id": acc_id,
+            "title": meta.get("title") or acc_id,
+            "videoCount": meta.get("videoCount", 0),
+            "last_used": meta.get("last_used", ""),
+            "active": acc_id == active_id,
+        })
+    items.sort(key=lambda x: (not x["active"], x.get("last_used", "")), reverse=False)
+    # Đưa tài khoản active lên đầu, sau đó mới nhất trước
+    active_items = [x for x in items if x["active"]]
+    other_items = sorted(
+        [x for x in items if not x["active"]],
+        key=lambda x: x.get("last_used", ""),
+        reverse=True,
+    )
+    return active_items + other_items, active_id
+
+
+def switch_account(account_id: str) -> dict:
+    """Chuyển ngay sang một tài khoản đã nhớ bằng 1 click."""
+    safe_id = _safe_account_id(account_id)
+    reg = _read_accounts_registry()
+    meta = reg.get("accounts", {}).get(safe_id)
+    token_path = _account_token_path(safe_id)
+    if not meta or not _token_file_valid(token_path):
+        raise YouTubeError("Không tìm thấy phiên đăng nhập đã lưu của tài khoản này.")
+    os.makedirs(config.CONFIG_DIR, exist_ok=True)
+    tmp = f"{config.TOKEN_FILE}.{threading.get_ident()}.tmp"
+    shutil.copyfile(token_path, tmp)
+    os.replace(tmp, config.TOKEN_FILE)
+    meta["last_used"] = datetime.now().isoformat(timespec="seconds")
+    reg["active_id"] = safe_id
+    _write_accounts_registry(reg)
+    return meta
+
+
+def remove_saved_account(account_id: str) -> bool:
+    """Xóa một tài khoản khỏi danh sách đã nhớ (nếu đang active thì giữ logout)."""
+    safe_id = _safe_account_id(account_id)
+    reg = _read_accounts_registry()
+    if safe_id not in reg.get("accounts", {}):
+        return False
+    del reg["accounts"][safe_id]
+    token_path = _account_token_path(safe_id)
+    if os.path.exists(token_path):
+        try:
+            os.remove(token_path)
+        except OSError:
+            pass
+    if reg.get("active_id") == safe_id:
+        reg["active_id"] = None
+    _write_accounts_registry(reg)
+    return True
 
 
 def build_youtube():

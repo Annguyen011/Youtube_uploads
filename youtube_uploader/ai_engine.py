@@ -26,35 +26,109 @@ import config
 # "kind": "openai" dùng API tương thích OpenAI (POST /chat/completions).
 # "kind": "gemini" dùng Google Generative Language API.
 PROVIDERS = {
-    "heuristic": {"label": "Heuristic (không cần key)", "kind": "heuristic"},
+    "heuristic": {
+        "label": "Heuristic (không cần key)",
+        "kind": "heuristic",
+        "free": True,
+        "vision": False,
+        "badge": "Offline",
+        "note": "Tự sinh tiêu đề cơ bản từ tên file, không dùng AI.",
+        "key_url": "",
+        "models": [],
+    },
+    "gemini": {
+        "label": "Google Gemini — miễn phí, đọc khung hình",
+        "kind": "gemini",
+        "model": "gemini-2.5-flash",
+        "free": True,
+        "vision": True,
+        "badge": "Khuyên dùng • Miễn phí • Xem video",
+        "note": "Tốt nhất cho video! Xem trực tiếp 5 khung hình trong video để đặt tiêu đề sát nội dung.",
+        "key_url": "https://aistudio.google.com/app/apikey",
+        "models": [
+            ("gemini-2.5-flash", "Gemini 2.5 Flash (Nhanh, miễn phí, xem hình)"),
+            ("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite (Quota cao nhất, miễn phí)"),
+            ("gemini-2.0-flash", "Gemini 2.0 Flash (Ổn định, miễn phí)"),
+        ],
+    },
     "groq": {
         "label": "Groq — miễn phí, rất nhanh",
         "kind": "openai",
         "base_url": "https://api.groq.com/openai/v1/chat/completions",
         "model": "llama-3.3-70b-versatile",
+        "free": True,
+        "vision": False,
+        "badge": "Miễn phí • Siêu nhanh",
+        "note": "Tốc độ cực nhanh, không cần thẻ tín dụng. Tối ưu tiêu đề từ mô tả/tags/tên file.",
+        "key_url": "https://console.groq.com/keys",
+        "models": [
+            ("llama-3.3-70b-versatile", "Llama 3.3 70B Versatile (Chất lượng cao)"),
+            ("llama-3.1-8b-instant", "Llama 3.1 8B Instant (Siêu nhanh)"),
+            ("qwen/qwen3-32b", "Qwen 3 32B (Rất tốt cho Tiếng Việt/Á)"),
+        ],
     },
     "openrouter": {
         "label": "OpenRouter — nhiều model miễn phí",
         "kind": "openai",
         "base_url": "https://openrouter.ai/api/v1/chat/completions",
         "model": "meta-llama/llama-3.3-70b-instruct:free",
+        "free": True,
+        "vision": False,
+        "badge": "Miễn phí • Đa model",
+        "note": "Một key dùng được hàng chục model :free (Llama, Gemma, DeepSeek...).",
+        "key_url": "https://openrouter.ai/keys",
+        "models": [
+            ("meta-llama/llama-3.3-70b-instruct:free", "Llama 3.3 70B (:free)"),
+            ("google/gemma-3-27b-it:free", "Gemma 3 27B (:free)"),
+            ("deepseek/deepseek-chat-v3-0324:free", "DeepSeek V3 0324 (:free)"),
+            ("qwen/qwen3-235b-a22b:free", "Qwen 3 235B (:free)"),
+        ],
+    },
+    "github": {
+        "label": "GitHub Models — miễn phí với tài khoản GitHub",
+        "kind": "openai",
+        "base_url": "https://models.inference.ai.azure.com/chat/completions",
+        "model": "gpt-4o-mini",
+        "free": True,
+        "vision": False,
+        "badge": "Miễn phí • GPT-4o Mini",
+        "note": "Dùng GitHub Personal Access Token (PAT) để gọi GPT-4o-mini / Llama / DeepSeek miễn phí.",
+        "key_url": "https://github.com/settings/tokens",
+        "models": [
+            ("gpt-4o-mini", "GPT-4o Mini (Miễn phí)"),
+            ("gpt-4o", "GPT-4o (Miễn phí giới hạn)"),
+            ("Meta-Llama-3.1-70B-Instruct", "Llama 3.1 70B Instruct"),
+        ],
     },
     "deepseek": {
         "label": "DeepSeek — rẻ / gần miễn phí",
         "kind": "openai",
         "base_url": "https://api.deepseek.com/chat/completions",
         "model": "deepseek-chat",
-    },
-    "gemini": {
-        "label": "Google Gemini — miễn phí, đọc khung hình",
-        "kind": "gemini",
-        "model": "gemini-3.5-flash-lite",
+        "free": False,
+        "vision": False,
+        "badge": "Siêu rẻ",
+        "note": "Chi phí cực thấp, viết tiếng Việt và tiếng Trung rất tự nhiên.",
+        "key_url": "https://platform.deepseek.com",
+        "models": [
+            ("deepseek-chat", "DeepSeek Chat (V3)"),
+            ("deepseek-reasoner", "DeepSeek Reasoner (R1)"),
+        ],
     },
     "openai": {
         "label": "OpenAI (GPT) — trả phí",
         "kind": "openai",
         "base_url": "https://api.openai.com/v1/chat/completions",
         "model": "gpt-4o-mini",
+        "free": False,
+        "vision": False,
+        "badge": "Trả phí",
+        "note": "Chất lượng ổn định, cần nạp credit trên OpenAI Platform.",
+        "key_url": "https://platform.openai.com/api-keys",
+        "models": [
+            ("gpt-4o-mini", "GPT-4o Mini (Tiết kiệm)"),
+            ("gpt-4o", "GPT-4o (Mạnh nhất)"),
+        ],
     },
 }
 
@@ -270,17 +344,27 @@ def read_ai_config() -> dict:
         with open(config.AI_CONFIG_FILE, "r", encoding="utf-8") as f:
             return json.load(f)
     except (OSError, json.JSONDecodeError):
-        return {"provider": "heuristic", "api_key": "", "prompt": ""}
+        return {"provider": "heuristic", "api_key": "", "prompt": "", "model": ""}
 
 
-def write_ai_config(provider: str, api_key: str, prompt: str = None, language: str = None) -> None:
+def write_ai_config(provider: str, api_key: str, prompt: str = None,
+                    language: str = None, model: str = None) -> None:
     import os
     os.makedirs(config.CONFIG_DIR, exist_ok=True)
+    current = read_ai_config()
     data = {"provider": provider, "api_key": api_key}
     if prompt is not None:
         data["prompt"] = prompt
+    elif "prompt" in current:
+        data["prompt"] = current["prompt"]
     if language is not None:
         data["language"] = language
+    elif "language" in current:
+        data["language"] = current["language"]
+    if model is not None:
+        data["model"] = model.strip()
+    elif "model" in current and current.get("provider") == provider:
+        data["model"] = current["model"]
     with open(config.AI_CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
@@ -289,11 +373,15 @@ def ai_config_status() -> dict:
     cfg = read_ai_config()
     name = cfg.get("provider", "heuristic")
     meta = _provider_meta(name)
+    active_model = (cfg.get("model") or "").strip() or meta.get("model", "")
     return {
         "provider": name,
         "provider_label": meta.get("label", name),
         "has_key": bool(cfg.get("api_key", "")),
         "kind": meta.get("kind"),
+        "free": bool(meta.get("free", False)),
+        "vision": bool(meta.get("vision", False)),
+        "model": active_model,
         "prompt": cfg.get("prompt", ""),
         "language": cfg.get("language", "vi"),
     }
@@ -658,14 +746,94 @@ def _add_trend_context(user: str, trends) -> str:
 
 
 def _call_provider_text(provider, api_key, system, user,
-                        video_frames=None) -> list:
-    meta = _provider_meta(provider)
+                        video_frames=None, model_override: str = None) -> list:
+    meta = dict(_provider_meta(provider))
+    cfg = read_ai_config()
+    chosen_model = (model_override or "").strip() or (
+        (cfg.get("model") or "").strip() if cfg.get("provider") == provider else ""
+    )
+    if chosen_model:
+        meta["model"] = chosen_model
     kind = meta.get("kind")
     if kind == "gemini":
         return _gemini(meta, api_key, system, user, video_frames)
     if kind == "openai":
         return _openai_compatible(meta, api_key, system, user)
     return []
+
+
+def test_ai_connection(provider: str, api_key: str = None,
+                       model: str = None) -> tuple:
+    """Kiểm tra nhanh kết nối & API key với provider AI.
+
+    Trả về (ok: bool, message: str, sample_title: str).
+    """
+    meta = _provider_meta(provider)
+    if meta.get("kind") == "heuristic":
+        return True, "Đang dùng Heuristic offline (không cần API key).", ""
+    cfg = read_ai_config()
+    key = (api_key or "").strip() or (cfg.get("api_key") or "").strip()
+    if not key:
+        return False, "Chưa có API key. Hãy dán key miễn phí rồi bấm kiểm tra lại.", ""
+    active_model = (model or "").strip() or meta.get("model", "")
+    system = 'Trả về ĐÚNG JSON: {"titles": ["<1 tiêu đề ngắn tiếng Việt>"]}. Không thêm gì khác.'
+    user = "Viết 1 tiêu đề Short cực ngắn thử kết nối về mẹo tiết kiệm pin điện thoại kèm #Shorts."
+    try:
+        titles = _call_provider_text(
+            provider, key, system, user, video_frames=None, model_override=active_model
+        )
+        if not titles:
+            return False, "Kết nối được nhưng model không trả về tiêu đề hợp lệ.", ""
+        return True, f"Kết nối {meta.get('label', provider)} ({active_model}) thành công!", clean_title(titles[0])
+    except urllib.error.HTTPError as exc:
+        body = ""
+        try:
+            body = exc.read().decode("utf-8", errors="ignore")[:220]
+        except Exception:  # noqa: BLE001
+            pass
+        return False, f"Lỗi HTTP {exc.code}: {body or exc.reason}", ""
+    except Exception as exc:  # noqa: BLE001
+        return False, f"Không kết nối được: {exc}", ""
+
+
+def optimize_title_ideas(raw_title: str, language: str = None, kind: str = "short",
+                         tags=None, description: str = "") -> dict:
+    """Tối ưu nhanh một tiêu đề / ý tưởng thành 5 phương án viral.
+
+    Dùng API AI đang cấu hình (hoặc fallback Heuristic nếu chưa có key).
+    """
+    lang = _resolve_language(language)
+    probe = {"kind": "short" if kind == "short" else "long", "duration": 45 if kind == "short" else 600, "aspect": "9:16" if kind == "short" else "16:9"}
+    titles, ai_used = suggest_titles_with_status(
+        probe, raw_title or "video", tags=tags or [], description=description or "",
+        video_frames=None, trends=None, language=lang,
+    )
+    angles = [
+        "Curiosity Gap",
+        "Contrarian / Cảnh báo",
+        "Lợi ích / Biến đổi",
+        "Đồng cảm cảm xúc",
+        "Micro-Story",
+    ]
+    cfg_status = ai_config_status()
+    return {
+        "ok": True,
+        "ai_used": ai_used,
+        "provider": cfg_status["provider"],
+        "provider_label": cfg_status["provider_label"],
+        "model": cfg_status["model"],
+        "language": lang,
+        "results": [
+            {"title": t, "angle": angles[i % len(angles)], "length": len(t)}
+            for i, t in enumerate(titles[:5])
+        ],
+        "warning": (
+            None if ai_used else (
+                "Chưa có API key cho AI — đang hiển thị gợi ý dự phòng. "
+                "Thêm API key miễn phí (Gemini / Groq / OpenRouter / GitHub Models) để tối ưu thật!"
+            )
+        ),
+    }
 
 
 def _gemini(meta, api_key, system, user, video_frames=None) -> list:
@@ -710,9 +878,11 @@ def _openai_compatible(meta, api_key, system, user) -> list:
 
 
 def _post_json(url, payload, headers=None) -> dict:
-    headers = headers or {"Content-Type": "application/json"}
+    merged_headers = {"Content-Type": "application/json"}
+    if headers:
+        merged_headers.update(headers)
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
-                                 headers=headers)
+                                 headers=merged_headers)
     with urllib.request.urlopen(req, timeout=30) as resp:
         return json.loads(resp.read().decode("utf-8"))
 

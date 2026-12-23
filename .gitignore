@@ -7,6 +7,7 @@ youtube_uploader/.venv/
 
 # User credentials, API keys, and local preferences
 youtube_uploader/config/*.json
+youtube_uploader/config/tokens/
 !youtube_uploader/config/README.md
 
 # Local jobs, upload history, and video files

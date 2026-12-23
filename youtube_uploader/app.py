@@ -31,9 +31,14 @@ app.secret_key = os.environ.get("SECRET_KEY", "upload-video-yt-secret")
 def inject_globals():
     """Cung cấp biến chung cho mọi template."""
     import yt_upload as yt
+    saved_accounts, active_account_id = yt.list_saved_accounts()
+    active_account = next((a for a in saved_accounts if a.get("active")), None)
     return {
         "yt_upload": yt,
         "disconnect_available": "disconnect" in app.view_functions,
+        "saved_accounts": saved_accounts,
+        "active_account_id": active_account_id,
+        "active_account": active_account,
     }
 
 # Lưu code_verifier (PKCE) theo state, phía server. Dùng dict này thay vì chỉ
@@ -87,6 +92,8 @@ def index():
         return render_template("index.html", authed=False, channel=None)
     try:
         channel = yt_upload.get_channel_info()
+        # Tự ghi nhớ tài khoản đang đăng nhập để lần sau chuyển nhanh 1 click
+        yt_upload.remember_current_account(channel)
     except yt_upload.YouTubeError as e:
         return render_template("index.html", authed=True, channel=None, error=str(e))
     jobs = scheduler.get_jobs()
@@ -121,12 +128,13 @@ def setup():
             api_key = (request.form.get("ai_api_key", "") or "").strip()
             prompt = (request.form.get("ai_prompt", "") or "").strip()
             language = (request.form.get("ai_language", "vi") or "vi").strip()
+            model = (request.form.get("ai_model", "") or "").strip()
 
             # Nếu ô key để trống (mặc định) -> GIỮ NGUYÊN key đã lưu, không ghi đè
             if not api_key:
                 api_key = ai_engine.read_ai_config().get("api_key", "")
 
-            ai_engine.write_ai_config(provider, api_key, prompt, language)
+            ai_engine.write_ai_config(provider, api_key, prompt, language, model=model)
             flash("Đã lưu cấu hình AI!", "success")
             return redirect(url_for("setup"))
 
@@ -198,6 +206,7 @@ def setup():
     return render_template(
         "setup.html", status=status, channel=channel, error=error,
         existing="", ai_status=ai_status, presets=ai_engine.PROMPT_PRESETS,
+        providers=ai_engine.PROVIDERS,
         upload_settings=app_settings.read_settings(),
         languages=ai_engine.LANGUAGES,
         prompt_templates=ai_engine.read_prompt_templates(),
@@ -211,6 +220,37 @@ def get_prompt_template(name: str):
     if template:
         return jsonify({"ok": True, "template": template})
     return jsonify({"ok": False, "error": "Không tìm thấy mẫu prompt"}), 404
+
+
+@app.route("/api/ai/test", methods=["POST"])
+def api_ai_test():
+    """Kiểm tra nhanh kết nối API key AI miễn phí/trả phí."""
+    payload = request.get_json(silent=True) or request.form
+    provider = (payload.get("provider") or "heuristic").strip()
+    api_key = (payload.get("api_key") or "").strip()
+    model = (payload.get("model") or "").strip()
+    ok, message, sample = ai_engine.test_ai_connection(
+        provider, api_key=api_key, model=model
+    )
+    return jsonify({"ok": ok, "message": message, "sample": sample})
+
+
+@app.route("/api/ai/optimize-title", methods=["POST"])
+def api_ai_optimize_title():
+    """Tối ưu nhanh một tiêu đề hoặc ý tưởng video thành 5 phương án viral."""
+    payload = request.get_json(silent=True) or request.form
+    raw_title = (payload.get("title") or "").strip()
+    if not raw_title:
+        return jsonify({"ok": False, "error": "Hãy nhập tiêu đề hoặc ý tưởng video."}), 400
+    language = (payload.get("language") or "").strip() or None
+    kind = (payload.get("kind") or "short").strip()
+    tags_raw = payload.get("tags") or ""
+    tags = parse_tags(tags_raw) if isinstance(tags_raw, str) else list(tags_raw)
+    description = (payload.get("description") or "").strip()
+    result = ai_engine.optimize_title_ideas(
+        raw_title, language=language, kind=kind, tags=tags, description=description
+    )
+    return jsonify(result)
 
 
 @app.route("/login")
@@ -250,8 +290,12 @@ def oauth_callback():
         # sẵn to_json(), phải dùng flow.credentials.
         flow.fetch_token(code=code)
         creds = flow.credentials
-        yt_upload.save_credentials(creds)
-        flash("Đã kết nối tài khoản YouTube thành công!", "success")
+        yt_upload.save_credentials(creds, sync_active=False)
+        saved = yt_upload.remember_current_account()
+        if saved and saved.get("title"):
+            flash(f"Đã kết nối & lưu tài khoản '{saved['title']}'!", "success")
+        else:
+            flash("Đã kết nối tài khoản YouTube thành công!", "success")
     except Exception as e:  # noqa: BLE001
         flash(f"Lỗi khi xác thực: {e}", "error")
     return redirect(url_for("index"))
@@ -271,8 +315,31 @@ def _build_flow():
 def logout():
     if os.path.exists(config.TOKEN_FILE):
         os.remove(config.TOKEN_FILE)
-    flash("Đã đăng xuất khỏi tài khoản YouTube.", "success")
+    flash("Đã đăng xuất. Các tài khoản đã nhớ vẫn được giữ để đăng nhập lại nhanh.", "success")
     return redirect(url_for("index"))
+
+
+@app.route("/accounts/switch/<account_id>", methods=["POST"])
+def account_switch(account_id: str):
+    """Chuyển nhanh sang một tài khoản YouTube đã nhớ."""
+    try:
+        meta = yt_upload.switch_account(account_id)
+        flash(f"Đã chuyển sang tài khoản '{meta.get('title', account_id)}'!", "success")
+    except yt_upload.YouTubeError as exc:
+        flash(str(exc), "error")
+    next_url = request.referrer or url_for("index")
+    return redirect(next_url)
+
+
+@app.route("/accounts/remove/<account_id>", methods=["POST"])
+def account_remove(account_id: str):
+    """Quên một tài khoản khỏi danh sách đã nhớ."""
+    if yt_upload.remove_saved_account(account_id):
+        flash("Đã xóa tài khoản khỏi danh sách ghi nhớ.", "success")
+    else:
+        flash("Không tìm thấy tài khoản đã lưu.", "error")
+    next_url = request.referrer or url_for("index")
+    return redirect(next_url)
 
 
 @app.route("/disconnect", methods=["POST"])
@@ -345,6 +412,7 @@ def upload():
             upload_settings=app_settings.read_settings(),
             languages=ai_engine.LANGUAGES,
             default_language=ai_status.get("language", "vi"),
+            ai_status=ai_status,
             uploaded_filenames=_collect_uploaded_filenames(),
         )
     return _handle_upload_form()

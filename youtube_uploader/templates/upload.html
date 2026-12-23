@@ -15,6 +15,22 @@
   {% endif %}
   <form method="post" enctype="multipart/form-data" class="form" id="upload-form">
     <div id="restore-note" class="tip-box" style="display:none; margin:0 0 16px;"></div>
+    {% if ai_status %}
+    <div class="ai-status-bar {{ 'ready' if ai_status.has_key else 'warn' }}">
+      <div>
+        <span class="ai-status-dot"></span>
+        {% if ai_status.has_key %}
+          AI đang hoạt động: <strong>{{ ai_status.provider_label }}</strong>{% if ai_status.vision %} • 👁 Xem khung hình video{% endif %}
+        {% else %}
+          Chưa có API key cho <strong>{{ ai_status.provider_label }}</strong> — đang dùng tiêu đề dự phòng.
+          Thêm key miễn phí (Gemini / Groq / OpenRouter / GitHub Models) để tạo tiêu đề viral thật!
+        {% endif %}
+      </div>
+      <a class="btn btn-sm {{ 'btn-outline' if ai_status.has_key else 'btn-primary' }}" href="{{ url_for('setup') }}#ai-hub">
+        {{ '⚙️ Đổi AI' if ai_status.has_key else '🔑 Gắn API AI miễn phí' }}
+      </a>
+    </div>
+    {% endif %}
     <div class="section-title"><span class="step-dot">1</span> Chọn video</div>
     <div class="form-group">
       <label for="video">Chọn 1 hoặc nhiều video</label>

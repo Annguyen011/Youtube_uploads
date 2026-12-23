@@ -3,26 +3,80 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>{% block title %}Upload & Lập lịch YouTube{% endblock %}</title>
+  <title>{% block title %}YT Uploader Studio{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <nav class="navbar">
-    <a class="brand" href="{{ url_for('index') }}">YT Uploader</a>
+    <a class="brand" href="{{ url_for('index') }}">YT Studio</a>
     <div class="nav-links">
       <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' }}">Trang chủ</a>
-      <a href="{{ url_for('setup') }}" class="{{ 'active' if request.endpoint == 'setup' }}">Thiết lập</a>
+      <a href="{{ url_for('setup') }}" class="{{ 'active' if request.endpoint == 'setup' }}">Thiết lập & AI</a>
       {% if yt_upload and yt_upload.is_authenticated() %}
         <a href="{{ url_for('upload') }}" class="{{ 'active' if request.endpoint == 'upload' }}">Upload video</a>
-        <a href="{{ url_for('channel_videos_page') }}" class="{{ 'active' if request.endpoint in ('channel_videos_page', 'channel_video_delete') }}">Video của tôi</a>
+        <a href="{{ url_for('channel_videos_page') }}" class="{{ 'active' if request.endpoint in ('channel_videos_page', 'channel_video_delete', 'channel_videos_delete_selected') }}">Video của tôi</a>
         <a href="{{ url_for('progress_list') }}" class="{{ 'active' if request.endpoint in ('progress_list', 'batch_detail') }}">Tiến trình</a>
         <a href="{{ url_for('jobs_list') }}" class="{{ 'active' if request.endpoint == 'jobs_list' }}">Lịch upload</a>
-        <a href="{{ url_for('logout') }}" class="btn-outline">Đăng xuất</a>
+      {% endif %}
+      {% if saved_accounts or (yt_upload and yt_upload.is_authenticated()) %}
+        <div class="account-menu" id="account-menu">
+          <button type="button" class="account-trigger" id="account-trigger" aria-expanded="false" aria-haspopup="true">
+            <span>👤</span>
+            <span class="account-trigger-label">
+              {% if active_account %}{{ active_account.title }}{% else %}Chọn tài khoản{% endif %}
+            </span>
+            <span class="account-caret">▾</span>
+          </button>
+          <div class="account-dropdown" id="account-dropdown" role="menu">
+            <div class="account-dropdown-head">Tài khoản đã nhớ</div>
+            {% if saved_accounts %}
+              {% for acc in saved_accounts %}
+              <div class="account-item {{ 'active' if acc.active }}">
+                {% if acc.active %}
+                  <div class="account-item-main">
+                    <span class="account-dot"></span>
+                    <div class="account-item-text">
+                      <strong>{{ acc.title }}</strong>
+                      <small>Đang dùng</small>
+                    </div>
+                  </div>
+                {% else %}
+                  <form method="post" action="{{ url_for('account_switch', account_id=acc.id) }}" class="account-switch-form">
+                    <button type="submit" class="account-switch-btn">
+                      <span class="account-dot idle"></span>
+                      <span class="account-item-text">
+                        <strong>{{ acc.title }}</strong>
+                        <small>Chuyển nhanh</small>
+                      </span>
+                    </button>
+                  </form>
+                  <form method="post" action="{{ url_for('account_remove', account_id=acc.id) }}"
+                        onsubmit="return confirm('Xóa tài khoản {{ acc.title }} khỏi danh sách ghi nhớ?');">
+                    <button type="submit" class="account-remove-btn" title="Quên tài khoản này">✕</button>
+                  </form>
+                {% endif %}
+              </div>
+              {% endfor %}
+            {% else %}
+              <div class="account-empty">Chưa có tài khoản nào được lưu.</div>
+            {% endif %}
+            <div class="account-divider"></div>
+            <a class="account-add-btn" href="{{ url_for('login_start', switch=1) }}">
+              ➕ Chọn / thêm tài khoản khác
+            </a>
+          </div>
+        </div>
+      {% endif %}
+      {% if yt_upload and yt_upload.is_authenticated() %}
+        <a href="{{ url_for('logout') }}" class="nav-subtle">Đăng xuất</a>
       {% endif %}
       {% if disconnect_available %}
         <form method="post" action="{{ url_for('disconnect') }}" class="disconnect-form"
               onsubmit="return confirm('Ngắt kết nối và dừng ứng dụng?');">
-          <button type="submit" class="disconnect-btn">Ngắt kết nối</button>
+          <button type="submit" class="disconnect-btn">Tắt app</button>
         </form>
       {% endif %}
     </div>
@@ -43,7 +97,31 @@
   </main>
 
   <footer class="footer">
-    <p>Chạy local tại máy bạn. Hướng dẫn chi tiết trong README.</p>
+    <p>YT Studio • Chạy bảo mật tại máy của bạn • Hỗ trợ API AI miễn phí (Gemini, Groq, OpenRouter, GitHub Models)</p>
   </footer>
+  <script>
+    (function () {
+      const menu = document.getElementById('account-menu');
+      const trigger = document.getElementById('account-trigger');
+      if (!menu || !trigger) return;
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = menu.classList.toggle('open');
+        trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      document.addEventListener('click', (e) => {
+        if (!menu.contains(e.target)) {
+          menu.classList.remove('open');
+          trigger.setAttribute('aria-expanded', 'false');
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          menu.classList.remove('open');
+          trigger.setAttribute('aria-expanded', 'false');
+        }
+      });
+    })();
+  </script>
 </body>
 </html>

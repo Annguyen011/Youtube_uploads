@@ -153,40 +153,54 @@
   </form>
 </div>
 
-<div class="card">
-  <h3>🤖 AI gợi ý tiêu đề</h3>
+<div class="card" id="ai-hub">
+  <h3>🤖 AI tối ưu tiêu đề (Hỗ trợ API miễn phí)</h3>
   <p class="muted">
-    Khi upload, bạn có thể bấm <strong>"Phân tích &amp; gợi ý tiêu đề AI"</strong>.
-    Chọn nguồn gợi ý ở đây:
+    Chọn một nhà cung cấp AI miễn phí bên dưới, dán API key, bấm <strong>Kiểm tra kết nối</strong>
+    là có thể tạo tiêu đề viral sát nội dung video ngay lập tức.
   </p>
+
+  <div class="ai-provider-grid" id="ai-provider-grid">
+    {% for key, p in providers.items() if key != 'heuristic' %}
+    <div class="ai-provider-card {{ 'selected' if ai_status.provider == key }}" data-provider="{{ key }}">
+      <div class="apc-title">{{ p.label.split('—')[0].strip() }}</div>
+      <div class="apc-badges">
+        {% if p.free %}<span class="badge-free">MIỄN PHÍ</span>{% else %}<span class="badge-paid">{{ p.badge }}</span>{% endif %}
+        {% if p.vision %}<span class="badge-vision">👁 Xem khung hình video</span>{% endif %}
+      </div>
+      <div class="apc-note">{{ p.note }}</div>
+      {% if p.key_url %}
+      <a class="apc-link" href="{{ p.key_url }}" target="_blank" rel="noopener" onclick="event.stopPropagation();">
+        Lấy API key →
+      </a>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
   <form method="post" class="form">
     <input type="hidden" name="action" value="ai">
     <div class="form-grid-2">
       <div class="form-group">
         <label for="ai_provider">Nguồn gợi ý (AI)</label>
         <select id="ai_provider" name="ai_provider">
-          <option value="heuristic" {{ 'selected' if ai_status.provider == 'heuristic' }}>
-            Heuristic — không cần key (mặc định)
+          {% for key, p in providers.items() %}
+          <option value="{{ key }}" {{ 'selected' if ai_status.provider == key }}>
+            {{ p.label }}
           </option>
-          <option value="groq" {{ 'selected' if ai_status.provider == 'groq' }}>
-            Groq — MIỄN PHÍ, rất nhanh (Llama)
-          </option>
-          <option value="openrouter" {{ 'selected' if ai_status.provider == 'openrouter' }}>
-            OpenRouter — nhiều model MIỄN PHÍ
-          </option>
-          <option value="deepseek" {{ 'selected' if ai_status.provider == 'deepseek' }}>
-            DeepSeek — rẻ / gần miễn phí
-          </option>
-          <option value="gemini" {{ 'selected' if ai_status.provider == 'gemini' }}>
-            Google Gemini — miễn phí, đọc khung hình
-          </option>
-          <option value="openai" {{ 'selected' if ai_status.provider == 'openai' }}>
-            OpenAI (GPT) — trả phí
-          </option>
+          {% endfor %}
         </select>
       </div>
       <div class="form-group">
-        <label for="ai_language">Ngôn ngữ tiêu đề</label>
+        <label for="ai_model">Model AI</label>
+        <select id="ai_model" name="ai_model">
+          <option value="">— Mặc định theo nguồn AI —</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label for="ai_language">Ngôn ngữ tiêu đề mặc định</label>
         <select id="ai_language" name="ai_language">
           {% for code, lang in languages.items() %}
           <option value="{{ code }}" {{ 'selected' if ai_status.language == code }}>
@@ -195,17 +209,20 @@
           {% endfor %}
         </select>
       </div>
+      <div class="form-group">
+        <label for="ai_api_key">
+          API Key {% if ai_status.has_key %}<span class="badge badge-done">đã lưu</span>{% else %}<span class="badge badge-error">chưa có key</span>{% endif %}
+        </label>
+        <input type="password" id="ai_api_key" name="ai_api_key" placeholder="Dán key mới (để trống = giữ key cũ)">
+      </div>
     </div>
-    <div class="form-group">
-      <label for="ai_api_key">
-        API Key {% if ai_status.has_key %}<span class="badge badge-done">đã lưu</span>{% endif %}
-      </label>
-      <input type="password" id="ai_api_key" name="ai_api_key" placeholder="Để trống = giữ key đã lưu">
-      <small class="muted">
-        {% if ai_status.has_key %}Key đang được lưu. Để trống để <strong>giữ nguyên</strong> key cũ.{% else %}Chưa có key.{% endif %}
-        Nguồn hiện tại: <strong>{{ ai_status.provider_label }}</strong>.
-      </small>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;">
+      <button type="button" id="btn-test-ai" class="btn btn-secondary">🔌 Kiểm tra API Key</button>
+      <span class="muted small">
+        Nguồn hiện tại: <strong>{{ ai_status.provider_label }}</strong>{% if ai_status.model %} (<code>{{ ai_status.model }}</code>){% endif %}
+      </span>
     </div>
+    <div id="ai-test-result" class="ai-test-result" style="display:none;"></div>
 
     <div class="form-group">
       <label for="prompt_preset">Chọn mẫu prompt nhanh</label>
@@ -234,7 +251,40 @@
     <button type="submit" class="btn btn-primary">💾 Lưu cấu hình AI</button>
   </form>
 
-  <hr style="margin: 20px 0; border-color: var(--border);">
+  <div class="title-studio" id="title-studio">
+    <h4>✨ Studio tối ưu tiêu đề AI nhanh (không cần upload video)</h4>
+    <p class="muted small" style="margin-bottom:12px;">
+      Dán tiêu đề nháp hoặc mô tả ngắn ý tưởng video — AI sẽ tạo 5 phương án viral theo
+      5 góc tâm lý khác nhau (Curiosity Gap, Contrarian, Transformation, Emotional Mirror, Micro-Story).
+    </p>
+    <div class="form-group">
+      <input type="text" id="ts-input" placeholder="Ví dụ: 3 thói quen buổi sáng giúp não tập trung gấp đôi...">
+    </div>
+    <div class="form-grid-2">
+      <div class="form-group">
+        <label for="ts-lang">Ngôn ngữ</label>
+        <select id="ts-lang">
+          {% for code, lang in languages.items() %}
+          <option value="{{ code }}" {{ 'selected' if code == ai_status.language }}>
+            {{ lang.label }} ({{ lang.native }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="ts-kind">Định dạng</label>
+        <select id="ts-kind">
+          <option value="short">📱 YouTube Short</option>
+          <option value="long">🎬 Video dài (Long)</option>
+        </select>
+      </div>
+    </div>
+    <button type="button" id="ts-btn" class="btn btn-primary">🚀 Tối ưu 5 tiêu đề viral</button>
+    <div id="ts-note" class="muted small" style="margin-top:8px;"></div>
+    <div id="ts-results" class="ts-results"></div>
+  </div>
+
+  <hr style="margin: 24px 0; border-color: var(--border);">
 
   <h4>🔧 Prompt Builder — Tạo prompt tối ưu tăng view</h4>
   <p class="muted small">
@@ -440,8 +490,166 @@
 <script>
   // Điền prompt nhanh khi chọn mẫu
   const presets = {{ presets | tojson }};
+  const providersMeta = {{ providers | tojson }};
+  const savedModel = {{ (ai_status.model or '') | tojson }};
   const presetSelect = document.getElementById('prompt_preset');
   const promptArea = document.getElementById('ai_prompt');
+  const providerSelect = document.getElementById('ai_provider');
+  const modelSelect = document.getElementById('ai_model');
+  const providerCards = Array.from(document.querySelectorAll('.ai-provider-card'));
+
+  function syncModelOptions(selectedProvider, keepValue = '') {
+    if (!modelSelect) return;
+    const meta = providersMeta[selectedProvider] || {};
+    const models = meta.models || [];
+    modelSelect.innerHTML = '';
+    if (!models.length) {
+      modelSelect.innerHTML = '<option value="">— Không cần chọn model —</option>';
+      return;
+    }
+    models.forEach(([id, label]) => {
+      const opt = document.createElement('option');
+      opt.value = id;
+      opt.textContent = label;
+      modelSelect.appendChild(opt);
+    });
+    if (keepValue && models.some(([id]) => id === keepValue)) {
+      modelSelect.value = keepValue;
+    } else if (meta.model && models.some(([id]) => id === meta.model)) {
+      modelSelect.value = meta.model;
+    }
+  }
+
+  function syncProviderCards(val) {
+    providerCards.forEach(c => c.classList.toggle('selected', c.dataset.provider === val));
+  }
+
+  if (providerSelect) {
+    syncModelOptions(providerSelect.value, savedModel);
+    providerSelect.addEventListener('change', () => {
+      syncModelOptions(providerSelect.value);
+      syncProviderCards(providerSelect.value);
+    });
+  }
+  providerCards.forEach(card => {
+    card.addEventListener('click', () => {
+      const p = card.dataset.provider;
+      if (providerSelect && p) {
+        providerSelect.value = p;
+        syncModelOptions(p);
+        syncProviderCards(p);
+      }
+    });
+  });
+
+  // Kiểm tra API Key 1 click
+  const btnTestAi = document.getElementById('btn-test-ai');
+  const testResultEl = document.getElementById('ai-test-result');
+  if (btnTestAi && testResultEl) {
+    btnTestAi.addEventListener('click', async () => {
+      btnTestAi.disabled = true;
+      btnTestAi.textContent = '⏳ Đang kiểm tra...';
+      testResultEl.style.display = 'none';
+      try {
+        const res = await fetch('/api/ai/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            provider: providerSelect ? providerSelect.value : 'heuristic',
+            api_key: document.getElementById('ai_api_key')?.value || '',
+            model: modelSelect ? modelSelect.value : '',
+          }),
+        });
+        const data = await res.json();
+        testResultEl.className = 'ai-test-result ' + (data.ok ? 'ok' : 'err');
+        testResultEl.textContent = (data.ok ? '✅ ' : '❌ ') + data.message
+          + (data.sample ? ' — Mẫu: "' + data.sample + '"' : '');
+        testResultEl.style.display = 'block';
+      } catch (err) {
+        testResultEl.className = 'ai-test-result err';
+        testResultEl.textContent = '❌ Lỗi mạng: ' + err.message;
+        testResultEl.style.display = 'block';
+      } finally {
+        btnTestAi.disabled = false;
+        btnTestAi.textContent = '🔌 Kiểm tra API Key';
+      }
+    });
+  }
+
+  // Studio tối ưu 5 tiêu đề viral nhanh
+  const tsBtn = document.getElementById('ts-btn');
+  const tsInput = document.getElementById('ts-input');
+  const tsLang = document.getElementById('ts-lang');
+  const tsKind = document.getElementById('ts-kind');
+  const tsNote = document.getElementById('ts-note');
+  const tsResults = document.getElementById('ts-results');
+  if (tsBtn && tsInput && tsResults) {
+    tsBtn.addEventListener('click', async () => {
+      const text = tsInput.value.trim();
+      if (!text) {
+        tsInput.focus();
+        tsNote.textContent = '⚠️ Hãy nhập tiêu đề nháp hoặc ý tưởng video trước.';
+        return;
+      }
+      tsBtn.disabled = true;
+      tsBtn.textContent = '⏳ Đang tối ưu...';
+      tsNote.textContent = '';
+      tsResults.innerHTML = '';
+      try {
+        const res = await fetch('/api/ai/optimize-title', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: text,
+            language: tsLang.value,
+            kind: tsKind.value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Lỗi không xác định');
+        tsNote.textContent = data.warning
+          ? '⚠️ ' + data.warning
+          : `✅ Tạo bởi ${data.provider_label}${data.model ? ' (' + data.model + ')' : ''}`;
+        (data.results || []).forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'ts-item';
+          const main = document.createElement('div');
+          main.className = 'ts-item-main';
+          const angle = document.createElement('span');
+          angle.className = 'ts-item-angle';
+          angle.textContent = item.angle;
+          const title = document.createElement('div');
+          title.className = 'ts-item-title';
+          title.textContent = item.title;
+          const meta = document.createElement('div');
+          meta.className = 'ts-item-meta';
+          meta.textContent = `${item.length}/100 ký tự`;
+          main.appendChild(angle);
+          main.appendChild(title);
+          main.appendChild(meta);
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'btn btn-outline btn-sm';
+          copyBtn.textContent = '📋 Copy';
+          copyBtn.addEventListener('click', () => {
+            navigator.clipboard.writeText(item.title).then(() => {
+              copyBtn.textContent = '✅ Đã copy';
+              setTimeout(() => copyBtn.textContent = '📋 Copy', 1200);
+            });
+          });
+          card.appendChild(main);
+          card.appendChild(copyBtn);
+          tsResults.appendChild(card);
+        });
+      } catch (err) {
+        tsNote.textContent = '❌ ' + err.message;
+      } finally {
+        tsBtn.disabled = false;
+        tsBtn.textContent = '🚀 Tối ưu 5 tiêu đề viral';
+      }
+    });
+  }
+
   presetSelect.addEventListener('change', () => {
     const key = presetSelect.value;
     if (key && presets[key] && presets[key].prompt) {

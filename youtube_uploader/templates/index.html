@@ -2,19 +2,19 @@
 {% block content %}
 {% if not authed %}
   <div class="card hero">
-    <h1>🎬 Upload video lên YouTube một cách dễ dàng</h1>
+    <h1>🎬 YT Studio — Upload, Lập lịch &amp; Tiêu đề AI</h1>
     <p>
-      Kết nối tài khoản YouTube, chọn video, nhập tiêu đề & mô tả,
-      và <strong>đặt lịch đăng</strong> — tất cả qua giao diện trình duyệt.
+      Đăng hàng loạt YouTube Shorts &amp; Long, lọc chỉ giữ Short, tự xóa file sau khi đăng
+      và tạo <strong>tiêu đề viral đa ngôn ngữ</strong> bằng API AI miễn phí.
     </p>
     <div class="hero-actions">
       <a class="btn btn-primary btn-lg" href="{{ url_for('setup') }}">
-        ⚙️ Bắt đầu: Thiết lập kết nối
+        ⚙️ Bắt đầu: Thiết lập kết nối &amp; AI miễn phí
       </a>
     </div>
     <p class="muted small mt-1">
-      Cần làm 3 bước nhỏ một lần (tải file từ Google Cloud, dán vào web, đăng nhập).
-      App sẽ hướng dẫn bạn ngay trên giao diện.
+      Chỉ cần kết nối 1 lần duy nhất. Hỗ trợ miễn phí Google Gemini (xem trực tiếp video),
+      Groq, OpenRouter và GitHub Models.
     </p>
   </div>
 {% else %}
@@ -26,19 +26,41 @@
         {% if channel.id %} • ID kênh: <code>{{ channel.id }}</code>{% endif %}
       </p>
       <p class="muted small">
-        Mọi video upload đều đăng lên kênh đang kết nối ở trên.
-        Nếu bạn có nhiều kênh, bấm "Đổi kênh" để chọn đúng kênh.
+        Mọi thao tác đăng, xóa và đặt lịch đều áp dụng cho kênh đang kết nối.
       </p>
     </div>
     <div class="col right">
       <a class="btn btn-primary btn-lg" href="{{ url_for('upload') }}">⬆️ Upload video mới</a>
-      <a class="btn btn-outline" href="{{ url_for('login_start', switch=1) }}">🔄 Đổi kênh / đăng nhập lại</a>
+      <a class="btn btn-outline" href="{{ url_for('login_start', switch=1) }}">🔄 Đổi kênh</a>
     </div>
   </div>
 
+  <div class="quick-grid">
+    <a class="quick-tile rose" href="{{ url_for('upload') }}">
+      <div class="qt-icon">⬆️</div>
+      <strong>Upload &amp; Lọc Short</strong>
+      <span>Đăng hàng loạt, lọc bỏ video Long, tạo tiêu đề viral đa ngôn ngữ.</span>
+    </a>
+    <a class="quick-tile" href="{{ url_for('setup') }}#ai-hub">
+      <div class="qt-icon">🤖</div>
+      <strong>Tối ưu tiêu đề AI miễn phí</strong>
+      <span>Gắn key Gemini / Groq / OpenRouter / GitHub Models và test ngay.</span>
+    </a>
+    <a class="quick-tile emerald" href="{{ url_for('channel_videos_page') }}">
+      <div class="qt-icon">🗑️</div>
+      <strong>Quản lý &amp; Xóa video</strong>
+      <span>Lọc video đã đăng, xóa hàng loạt và dọn file tạm trong <code>uploads/</code>.</span>
+    </a>
+    <a class="quick-tile amber" href="{{ url_for('jobs_list') }}">
+      <div class="qt-icon">📅</div>
+      <strong>Lịch upload cục bộ</strong>
+      <span>Theo dõi và chỉnh sửa các video đang xếp hàng chờ đăng.</span>
+    </a>
+  </div>
+
   {% if jobs %}
-  <div class="card">
-    <h3>📆 Lịch upload cục bộ</h3>
+  <div class="card" style="margin-top:22px;">
+    <h3>📆 Lịch upload cục bộ gần nhất</h3>
     <div class="table-wrap">
       <table class="table">
         <thead>
