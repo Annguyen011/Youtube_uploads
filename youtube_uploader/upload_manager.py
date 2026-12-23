@@ -242,17 +242,23 @@ def _process_item(batch_id: str, idx: int) -> None:
                 progress_cb=on_progress,
             )
             cleanup_warning = None
+            deleted = False
+            cleanup_status = "kept"
             if delete_after:
                 try:
                     cleanup_upload(path)
+                    deleted = True
+                    cleanup_status = "deleted"
                 except OSError as exc:
+                    cleanup_status = "error"
                     cleanup_warning = (
                         "Upload thành công nhưng không xóa được file tạm; "
                         f"file vẫn được giữ lại: {exc}"
                     )
                     _logger.warning("%s (%s)", cleanup_warning, path)
             _finish_item(
-                batch_id, idx, "done", error=cleanup_warning, url=url
+                batch_id, idx, "done", error=cleanup_warning, url=url,
+                deleted=deleted, cleanup_status=cleanup_status,
             )
     except yt_upload.UploadLimitExceeded as exc:
         with _lock:
@@ -265,7 +271,8 @@ def _process_item(batch_id: str, idx: int) -> None:
 
 
 def _finish_item(batch_id: str, idx: int, status: str,
-                 error=None, url=None) -> None:
+                 error=None, url=None, deleted: bool = False,
+                 cleanup_status: str = "kept") -> None:
     with _lock:
         batch = _batches.get(batch_id)
         if not batch:
@@ -278,6 +285,8 @@ def _finish_item(batch_id: str, idx: int, status: str,
             item["error"] = error
         if url:
             item["url"] = url
+        item["deleted"] = bool(deleted)
+        item["cleanup_status"] = cleanup_status
         _recompute(batch)
         snapshot = copy.deepcopy(batch)
     _save_batch(snapshot)
@@ -324,6 +333,22 @@ def batch_progress(batch_id: str):
         batch = _batches.get(batch_id)
         if not batch:
             return None
+        items = batch.get("items", [])
+        cleanup_enabled = (
+            bool((batch.get("options") or {}).get("delete_after"))
+            and batch.get("mode", "now") != "local"
+        )
+        cleanup_total = (
+            sum(1 for it in items if it.get("status") == "done")
+            if cleanup_enabled else 0
+        )
+        cleanup_deleted = sum(
+            1 for it in items
+            if it.get("deleted") or it.get("cleanup_status") == "deleted"
+        )
+        cleanup_failed = sum(
+            1 for it in items if it.get("cleanup_status") == "error"
+        )
         return {
             "id": batch["id"],
             "status": batch["status"],
@@ -336,6 +361,10 @@ def batch_progress(batch_id: str):
             "fail": batch.get("fail", 0),
             "skipped": batch.get("skipped", 0),
             "overall_pct": round(batch.get("overall_pct", 0.0), 1),
+            "cleanup_enabled": cleanup_enabled,
+            "cleanup_total": cleanup_total,
+            "cleanup_deleted": cleanup_deleted,
+            "cleanup_failed": cleanup_failed,
             "files": [
                 {
                     "name": it.get("filename", ""),
@@ -344,8 +373,10 @@ def batch_progress(batch_id: str):
                     "pct": it.get("pct", 0),
                     "error": it.get("error"),
                     "url": it.get("url"),
+                    "deleted": bool(it.get("deleted")),
+                    "cleanup_status": it.get("cleanup_status", "pending"),
                 }
-                for it in batch.get("items", [])
+                for it in items
             ],
         }
 

@@ -1,7 +1,10 @@
 import unittest
+import os
+import tempfile
 from unittest.mock import Mock, patch
 
 import yt_upload
+from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 
 
@@ -52,6 +55,33 @@ class YouTubeVideoManagementTests(unittest.TestCase):
             hl="vi",
             maxResults=20,
         )
+
+
+class YouTubeCredentialTests(unittest.TestCase):
+    def test_revoked_refresh_token_is_removed_and_reported(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            token_file = os.path.join(temp_dir, "token.json")
+            with open(token_file, "w", encoding="utf-8") as token:
+                token.write('{"refresh_token":"revoked"}')
+
+            creds = Mock()
+            creds.expired = True
+            creds.refresh_token = "revoked"
+            creds.refresh.side_effect = RefreshError("invalid_grant")
+
+            with patch.object(yt_upload.config, "TOKEN_FILE", token_file), \
+                    patch.object(
+                        yt_upload.Credentials,
+                        "from_authorized_user_file",
+                        return_value=creds,
+                    ):
+                with self.assertRaisesRegex(
+                    yt_upload.YouTubeError,
+                    "kết nối lại",
+                ):
+                    yt_upload.load_credentials()
+
+            self.assertFalse(os.path.exists(token_file))
 
 
 class YouTubeUploadLimitTests(unittest.TestCase):

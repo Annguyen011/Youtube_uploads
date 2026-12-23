@@ -80,14 +80,21 @@ def probe_video(path: str) -> dict:
     }
 
 
-def extract_video_frames(path: str, duration: float = None) -> list:
-    """Trích tối đa ba khung hình JPEG đại diện, dùng trực tiếp trong bộ nhớ."""
+def extract_video_frames(path: str, duration: float = None,
+                         max_frames: int = 3) -> list:
+    """Trích tối đa `max_frames` khung hình JPEG đại diện (mở đầu, giữa, cao trào, kết)."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         return []
 
     if duration and duration > 0:
-        timestamps = [duration * ratio for ratio in (0.2, 0.5, 0.8)]
+        if max_frames >= 5:
+            ratios = (0.08, 0.28, 0.50, 0.72, 0.90)
+        elif max_frames == 4:
+            ratios = (0.10, 0.35, 0.65, 0.88)
+        else:
+            ratios = (0.20, 0.50, 0.80)[:max(1, max_frames)]
+        timestamps = [duration * ratio for ratio in ratios]
     else:
         timestamps = [0.5]
 

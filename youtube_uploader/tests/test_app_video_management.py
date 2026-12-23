@@ -62,6 +62,53 @@ class ChannelVideoRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 302)
         delete_video.assert_not_called()
 
+    @patch("app.yt_upload.delete_channel_video")
+    @patch("app.yt_upload.list_channel_videos", return_value=[
+        {"id": "owned-1", "title": "V1"},
+        {"id": "owned-2", "title": "V2"},
+    ])
+    @patch("app.yt_upload.is_authenticated", return_value=True)
+    def test_bulk_delete_only_deletes_owned_videos(
+        self, _authenticated, _videos, delete_video
+    ):
+        response = self.client.post(
+            "/videos/delete-selected",
+            data={"video_ids": ["owned-1", "not-owned", "owned-2"]},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            [c.args[0] for c in delete_video.call_args_list],
+            ["owned-1", "owned-2"],
+        )
+
+    def test_cleanup_uploads_removes_only_orphan_files(self):
+        import os
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as upload_dir:
+            orphan_dir = os.path.join(upload_dir, "tmp_orphan")
+            protected_dir = os.path.join(upload_dir, "tmp_protected")
+            os.makedirs(orphan_dir)
+            os.makedirs(protected_dir)
+            orphan_file = os.path.join(orphan_dir, "old.mp4")
+            protected_file = os.path.join(protected_dir, "pending.mp4")
+            with open(orphan_file, "wb") as f:
+                f.write(b"old")
+            with open(protected_file, "wb") as f:
+                f.write(b"keep")
+
+            with patch.object(app_module.config, "UPLOAD_DIR", upload_dir), \
+                    patch("app.scheduler.get_jobs", return_value=[
+                        {"status": "scheduled", "path": protected_file}
+                    ]), \
+                    patch("app.upload_manager.list_batches", return_value=[]):
+                response = self.client.post("/cleanup-uploads")
+
+            self.assertEqual(response.status_code, 302)
+            self.assertFalse(os.path.exists(orphan_file))
+            self.assertTrue(os.path.exists(protected_file))
+
 
 if __name__ == "__main__":
     unittest.main()

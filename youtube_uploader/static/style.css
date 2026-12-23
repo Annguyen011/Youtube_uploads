@@ -716,6 +716,49 @@ code {
 .upload-steps li.uploading { background: var(--primary-soft); font-weight: 600; }
 .upload-steps li.done { background: var(--ok-soft); }
 .upload-steps li.error { background: var(--err-soft); color: var(--err); }
+.upload-steps li.deleting { background: #fff7e6; color: #b45309; font-weight: 600; }
+
+.upload-cleanup {
+  margin: 4px 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+.upload-cleanup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.upload-cleanup-bar {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.upload-cleanup-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b, #10b981);
+  transition: width .25s ease;
+}
+.upload-cleanup-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+}
+.upload-cleanup-percent {
+  font-weight: 700;
+  color: #059669;
+  font-variant-numeric: tabular-nums;
+}
 
 .st-spinner {
   display: inline-block;

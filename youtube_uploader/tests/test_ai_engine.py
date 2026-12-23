@@ -96,6 +96,32 @@ class TitleCleanupTests(unittest.TestCase):
 
         self.assertFalse(ai_generated)
 
+    def test_clean_words_strips_facebook_prefix_and_bracket_id(self):
+        self.assertEqual(
+            ai_engine._clean_words("(1) Facebook [772814235856229].mp4"),
+            "video",
+        )
+
+    def test_heuristic_single_supports_multiple_languages(self):
+        en_title = ai_engine._heuristic_single(
+            "(1) Facebook [772814235856229].mp4", "short", {}, [], "", language="en"
+        )
+        ja_title = ai_engine._heuristic_single(
+            "(1) Facebook [772814235856229].mp4", "short", {}, [], "", language="ja"
+        )
+
+        self.assertIn("#Shorts", en_title)
+        self.assertNotIn("Facebook", en_title)
+        self.assertNotIn("#xuhuong", en_title)
+        self.assertIn("#Shorts", ja_title)
+        self.assertNotIn("Facebook", ja_title)
+
+    def test_worldclass_preset_exists(self):
+        preset = ai_engine.PROMPT_PRESETS.get("chuyen_gia_viral")
+        self.assertIsNotNone(preset)
+        self.assertIn("{language}", preset["prompt"])
+        self.assertIn("CURIOSITY GAP", preset["prompt"])
+
 
 if __name__ == "__main__":
     unittest.main()

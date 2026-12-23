@@ -287,6 +287,51 @@ def disconnect():
     return render_template("disconnected.html")
 
 
+def _collect_uploaded_filenames() -> list:
+    """Lấy danh sách tên file đã upload thành công (status='done') từ các batch."""
+    seen = set()
+    for b_meta in upload_manager.list_batches(limit=200):
+        batch = upload_manager.get_batch(b_meta["id"])
+        if not batch:
+            continue
+        for item in batch.get("items", []):
+            if item.get("status") == "done" and item.get("filename"):
+                seen.add(item["filename"])
+    return sorted(seen)
+
+
+def _scan_orphan_uploads() -> tuple:
+    """Tìm các file tạm trong uploads/ không còn thuộc job đang chờ hay lỗi."""
+    protected = set()
+    for job in scheduler.get_jobs():
+        if job.get("status") in ("scheduled", "uploading", "error"):
+            if job.get("path"):
+                protected.add(os.path.abspath(job["path"]))
+    for b_meta in upload_manager.list_batches(limit=200):
+        batch = upload_manager.get_batch(b_meta["id"])
+        if not batch:
+            continue
+        for item in batch.get("items", []):
+            if item.get("status") in ("pending", "uploading", "error"):
+                if item.get("path"):
+                    protected.add(os.path.abspath(item["path"]))
+
+    orphans = []
+    total_bytes = 0
+    if not os.path.isdir(config.UPLOAD_DIR):
+        return orphans, total_bytes
+    for root, _, files in os.walk(config.UPLOAD_DIR):
+        for fname in files:
+            full = os.path.abspath(os.path.join(root, fname))
+            if full not in protected:
+                try:
+                    total_bytes += os.path.getsize(full)
+                except OSError:
+                    pass
+                orphans.append(full)
+    return orphans, total_bytes
+
+
 @app.route("/upload", methods=["GET", "POST"])
 def upload():
     if not yt_upload.is_authenticated():
@@ -294,9 +339,13 @@ def upload():
         return redirect(url_for("index"))
 
     if request.method == "GET":
+        ai_status = ai_engine.ai_config_status()
         return render_template(
             "upload.html", timezones=TIMEZONES,
             upload_settings=app_settings.read_settings(),
+            languages=ai_engine.LANGUAGES,
+            default_language=ai_status.get("language", "vi"),
+            uploaded_filenames=_collect_uploaded_filenames(),
         )
     return _handle_upload_form()
 
@@ -462,7 +511,12 @@ def channel_videos_page():
         error = None
     except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
         videos, error = [], str(exc)
-    return render_template("videos.html", videos=videos, error=error)
+    orphans, orphan_bytes = _scan_orphan_uploads()
+    return render_template(
+        "videos.html", videos=videos, error=error,
+        orphan_count=len(orphans),
+        orphan_mb=round(orphan_bytes / (1024 * 1024), 1),
+    )
 
 
 @app.route("/videos/<video_id>/delete", methods=["POST"])
@@ -486,6 +540,67 @@ def channel_video_delete(video_id: str):
     return redirect(url_for("channel_videos_page"))
 
 
+@app.route("/videos/delete-selected", methods=["POST"])
+def channel_videos_delete_selected():
+    """Xóa hàng loạt các video đã chọn thuộc kênh hiện tại."""
+    if not yt_upload.is_authenticated():
+        flash("Vui lòng kết nối YouTube trước.", "error")
+        return redirect(url_for("index"))
+    video_ids = list(dict.fromkeys(request.form.getlist("video_ids")))
+    if not video_ids:
+        flash("Hãy chọn ít nhất một video để xóa.", "error")
+        return redirect(url_for("channel_videos_page"))
+    try:
+        owned_ids = {
+            video["id"]
+            for video in yt_upload.list_channel_videos(limit=200, include_private=True)
+        }
+    except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
+        flash(f"Không thể tải danh sách video để xác minh: {exc}", "error")
+        return redirect(url_for("channel_videos_page"))
+
+    deleted = 0
+    errors = 0
+    for video_id in video_ids:
+        if video_id not in owned_ids:
+            errors += 1
+            continue
+        try:
+            yt_upload.delete_channel_video(video_id)
+            deleted += 1
+        except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
+            app.logger.warning("Không xóa được video %s: %s", video_id, exc)
+            errors += 1
+
+    if deleted:
+        msg = f"Đã xóa {deleted}/{len(video_ids)} video khỏi YouTube."
+        if errors:
+            msg += f" ({errors} video không xóa được hoặc không thuộc kênh.)"
+        flash(msg, "success" if not errors else "warning")
+    else:
+        flash("Không có video nào được xóa.", "error")
+    return redirect(url_for("channel_videos_page"))
+
+
+@app.route("/cleanup-uploads", methods=["POST"])
+def cleanup_uploads():
+    """Xóa an toàn các file video tạm mồ côi trong uploads/."""
+    orphans, orphan_bytes = _scan_orphan_uploads()
+    removed = 0
+    for path in orphans:
+        try:
+            upload_manager.cleanup_upload(path)
+            removed += 1
+        except OSError as exc:
+            app.logger.warning("Không xóa được file tạm %s: %s", path, exc)
+    mb = round(orphan_bytes / (1024 * 1024), 1)
+    if removed:
+        flash(f"Đã dọn {removed} file video tạm (~{mb} MB).", "success")
+    else:
+        flash("Không có file tạm dư thừa nào cần dọn.", "success")
+    return redirect(url_for("channel_videos_page"))
+
+
 @app.route("/analyze", methods=["POST"])
 def analyze():
     """Phân tích video (Short/Long) + gợi ý tiêu đề AI. Trả về JSON."""
@@ -500,16 +615,17 @@ def analyze():
         probe = media_probe.probe_video(tmp_path)
         tags = parse_tags(request.form.get("tags", ""))
         description = request.form.get("description", "").strip()
+        language = (request.form.get("language", "") or "").strip() or None
         ai_status = ai_engine.ai_config_status()
         trends, trend_error = _title_trends(ai_status)
         frames = []
         if ai_status.get("provider") == "gemini" and ai_status.get("has_key"):
             frames = media_probe.extract_video_frames(
-                tmp_path, probe.get("duration")
+                tmp_path, probe.get("duration"), max_frames=5
             )
         titles, ai_generated = ai_engine.suggest_titles_with_status(
             probe, filename, tags, description,
-            video_frames=frames, trends=trends,
+            video_frames=frames, trends=trends, language=language,
         )
     except Exception as e:  # noqa: BLE001
         return jsonify({"error": str(e)}), 500
@@ -551,6 +667,7 @@ def analyze_batch():
 
     tags = parse_tags(request.form.get("tags", ""))
     description = request.form.get("description", "").strip()
+    language = (request.form.get("language", "") or "").strip() or None
     ai_status = ai_engine.ai_config_status()
     trends, trend_error = _title_trends(ai_status)
 
@@ -567,7 +684,7 @@ def analyze_batch():
                 )
             title, ai_generated = ai_engine.generate_title_with_status(
                 probe, file.filename, tags, description,
-                video_frames=frames, trends=trends,
+                video_frames=frames, trends=trends, language=language,
             )
             entry.update({
                 "title": title,

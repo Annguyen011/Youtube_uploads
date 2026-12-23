@@ -34,8 +34,19 @@
     <div class="ai-box">
       <div class="ai-actions">
         <button type="button" id="btn-probe" class="btn btn-secondary" disabled>🔍 Kiểm tra Short/Long</button>
+        <button type="button" id="btn-keep-short" class="btn btn-secondary" disabled>📱 Chỉ giữ Short (bỏ Long)</button>
+        <button type="button" id="btn-remove-uploaded" class="btn btn-secondary" disabled>🗑️ Bỏ video đã đăng</button>
         <button type="button" id="btn-gen-all" class="btn btn-secondary" disabled>✨ Tạo tiêu đề cho tất cả</button>
         <button type="button" id="btn-autosched" class="btn btn-secondary" disabled>🔢 Lên lịch tự động</button>
+      </div>
+      <div class="form-group" style="margin-top:10px;">
+        <label for="title-language">Ngôn ngữ tạo tiêu đề AI</label>
+        <select id="title-language">
+          {% for code, lang in languages.items() %}
+          <option value="{{ code }}" {{ 'selected' if code == default_language }}>{{ lang.label }} ({{ lang.native }})</option>
+          {% endfor %}
+        </select>
+        <small class="muted">Chọn ngôn ngữ bất kỳ cho tiêu đề viral (AI sẽ viết tự nhiên theo văn hóa bản xứ, không dịch máy).</small>
       </div>
       <div class="form-group" style="margin-top:10px;">
         <label for="auto-start-date">Ngày bắt đầu lên lịch tự động</label>
@@ -155,6 +166,19 @@
       <span class="upload-percent" id="upload-percent">0%</span>
       <span class="muted small" id="upload-file"></span>
     </div>
+    <div class="upload-cleanup" id="upload-cleanup" style="display:none;">
+      <div class="upload-cleanup-head">
+        <span class="st-spinner" id="cleanup-spinner"></span>
+        <span id="cleanup-title">Đang xóa các file đã đăng…</span>
+      </div>
+      <div class="upload-cleanup-bar">
+        <div class="upload-cleanup-fill" id="cleanup-bar-fill" style="width:0%"></div>
+      </div>
+      <div class="upload-cleanup-meta">
+        <span class="upload-cleanup-percent" id="cleanup-percent">0%</span>
+        <span class="muted small" id="cleanup-status">Đang chuẩn bị dọn file…</span>
+      </div>
+    </div>
     <ul class="upload-steps" id="upload-steps"></ul>
     <p class="upload-hint muted small" id="upload-hint">Đừng đóng tab này trong khi đang tải lên nhé.</p>
     <div class="upload-finish" id="upload-finish"></div>
@@ -177,8 +201,12 @@
   const fileInput = document.getElementById('video');
   const videoList = document.getElementById('video-list');
   const btnProbe = document.getElementById('btn-probe');
+  const btnKeepShort = document.getElementById('btn-keep-short');
+  const btnRemoveUploaded = document.getElementById('btn-remove-uploaded');
   const btnGen = document.getElementById('btn-gen-all');
   const btnAutoSched = document.getElementById('btn-autosched');
+  const titleLangInput = document.getElementById('title-language');
+  const uploadedFilenames = new Set({{ (uploaded_filenames or []) | tojson }});
   const genStatus = document.getElementById('gen-status');
   const submitBtn = document.getElementById('submit-btn');
   const tagsInput = document.getElementById('tags');
@@ -202,6 +230,12 @@
   const ovSteps = document.getElementById('upload-steps');
   const ovHint = document.getElementById('upload-hint');
   const ovFinish = document.getElementById('upload-finish');
+  const ovCleanup = document.getElementById('upload-cleanup');
+  const cleanupSpinner = document.getElementById('cleanup-spinner');
+  const cleanupTitle = document.getElementById('cleanup-title');
+  const cleanupBarFill = document.getElementById('cleanup-bar-fill');
+  const cleanupPercent = document.getElementById('cleanup-percent');
+  const cleanupStatus = document.getElementById('cleanup-status');
   const mini = document.getElementById('upload-mini');
   const miniIcon = document.getElementById('upload-mini-icon');
   const miniTitle = document.getElementById('upload-mini-title');
@@ -305,9 +339,14 @@
       const row = document.createElement('div');
       row.className = 'video-row';
       row.dataset.filename = f.name;
+      const alreadyUploaded = uploadedFilenames.has(f.name);
+      const uploadedBadge = alreadyUploaded
+        ? '<span class="badge badge-done vr-uploaded" title="Tên file này đã đăng thành công ở phiên trước">Đã đăng</span>'
+        : '';
       row.innerHTML = `
         <div class="vr-head">
           <span class="vr-name" title="${f.name}">${f.name}</span>
+          ${uploadedBadge}
           <span class="badge badge-format vr-format">—</span>
           <span class="muted small vr-meta"></span>
           <button type="button" class="vr-remove" data-idx="${idx}" title="Không đăng video này">✕ Xóa</button>
@@ -354,8 +393,13 @@
         if (saved.formatText) {
           const fmt = row.querySelector('.vr-format');
           fmt.textContent = saved.formatText;
-          if (saved.formatClass) fmt.className = saved.formatClass;
+          if (saved.formatClass) {
+            fmt.className = saved.formatClass.includes('vr-format')
+              ? saved.formatClass
+              : saved.formatClass + ' vr-format';
+          }
         }
+        if (saved.kind) row.dataset.kind = saved.kind;
         if (saved.metaText && saved.metaText !== '—') {
           row.querySelector('.vr-meta').textContent = saved.metaText;
         }
@@ -364,6 +408,8 @@
     const hasFiles = files.length > 0;
     if (hasFiles && restoreNote) restoreNote.style.display = 'none';
     btnProbe.disabled = !hasFiles;
+    if (btnKeepShort) btnKeepShort.disabled = !hasFiles;
+    if (btnRemoveUploaded) btnRemoveUploaded.disabled = !hasFiles;
     btnGen.disabled = !hasFiles;
     btnAutoSched.disabled = !hasFiles;
     updateSubmitCount();
@@ -402,6 +448,7 @@
         schedule: row.querySelector('.vr-schedule').value,
         formatText: fmt ? fmt.textContent : '',
         formatClass: fmt ? fmt.className : '',
+        kind: row.dataset.kind || '',
         metaText: row.querySelector('.vr-meta').textContent,
       };
     });
@@ -504,8 +551,91 @@
       return 'Thiếu vùng hiển thị định dạng';
     }
     fmt.textContent = r.format_label || '—';
-    fmt.className = 'badge badge-' + (r.kind === 'short' ? 'short' : (r.kind === 'long' ? 'long' : 'format'));
+    fmt.className = 'badge vr-format badge-' + (r.kind === 'short' ? 'short' : (r.kind === 'long' ? 'long' : 'format'));
+    if (r.kind) row.dataset.kind = r.kind;
     meta.textContent = (r.duration_text || '') + ' • ' + (r.width || '') + 'x' + (r.height || '');
+    if (uploadFilterInput && uploadFilterInput.value === 'short' && r.kind === 'long') {
+      meta.textContent += ' (sẽ bỏ qua — chỉ đăng Short)';
+    }
+  }
+
+  // ---- Bỏ video Long, chỉ giữ Short ngay trong danh sách ----
+  async function keepOnlyShorts() {
+    const files = Array.from(fileInput.files);
+    if (!files.length) return;
+    btnKeepShort.disabled = true;
+    btnKeepShort.textContent = '⏳ Đang lọc Short...';
+    genStatus.textContent = '';
+
+    try {
+      // Nếu chưa probe hết thì gọi /probe-batch trước
+      const rows = Array.from(videoList.querySelectorAll('.video-row'));
+      const missingProbe = rows.some(r => !r.dataset.kind);
+      if (missingProbe) {
+        const fd = new FormData();
+        files.forEach(f => fd.append('video', f));
+        const res = await fetch('/probe-batch', { method: 'POST', body: fd });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || 'Lỗi không xác định');
+        data.results.forEach((r) => {
+          const row = Array.from(videoList.querySelectorAll('.video-row'))
+            .find(item => item.dataset.filename === r.filename);
+          if (row) applyFormat(row, r);
+        });
+      }
+
+      const kindByName = new Map();
+      Array.from(videoList.querySelectorAll('.video-row')).forEach(row => {
+        if (row.dataset.kind) kindByName.set(row.dataset.filename, row.dataset.kind);
+      });
+
+      const dt = new DataTransfer();
+      let removedLong = 0;
+      Array.from(fileInput.files).forEach(f => {
+        if (kindByName.get(f.name) === 'long') {
+          removedLong += 1;
+        } else {
+          dt.items.add(f);
+        }
+      });
+      fileInput.files = dt.files;
+      if (uploadFilterInput) uploadFilterInput.value = 'short';
+      renderList();
+      scheduleSave();
+      genStatus.textContent = removedLong
+        ? `✅ Đã bỏ ${removedLong} video Long. Chỉ giữ ${dt.files.length} video Short (đã đặt bộ lọc Chỉ đăng Short).`
+        : `✅ Không có video Long nào trong danh sách (giữ ${dt.files.length} video).`;
+    } catch (err) {
+      genStatus.textContent = '❌ Lỗi lọc Short: ' + err.message;
+    } finally {
+      btnKeepShort.disabled = fileInput.files.length === 0;
+      btnKeepShort.textContent = '📱 Chỉ giữ Short (bỏ Long)';
+    }
+  }
+
+  if (btnKeepShort) {
+    btnKeepShort.addEventListener('click', keepOnlyShorts);
+  }
+
+  // ---- Bỏ các video có tên đã đăng thành công ở phiên trước ----
+  if (btnRemoveUploaded) {
+    btnRemoveUploaded.addEventListener('click', () => {
+      const dt = new DataTransfer();
+      let removed = 0;
+      Array.from(fileInput.files).forEach(f => {
+        if (uploadedFilenames.has(f.name)) {
+          removed += 1;
+        } else {
+          dt.items.add(f);
+        }
+      });
+      fileInput.files = dt.files;
+      renderList();
+      scheduleSave();
+      genStatus.textContent = removed
+        ? `✅ Đã bỏ ${removed} video đã đăng trước đó. Còn lại ${dt.files.length} video.`
+        : 'ℹ️ Không phát hiện video nào trùng tên với các phiên đã đăng.';
+    });
   }
 
   // ---- Kiểm tra Short/Long (không gọi AI) ----
@@ -546,6 +676,9 @@
     files.forEach(f => fd.append('video', f));
     fd.append('tags', tagsInput.value);
     fd.append('description', descInput.value);
+    if (titleLangInput && titleLangInput.value) {
+      fd.append('language', titleLangInput.value);
+    }
 
     try {
       const res = await fetch('/analyze-batch', { method: 'POST', body: fd });
@@ -772,6 +905,12 @@
     ovHint.style.display = '';
     ovFinish.innerHTML = '';
     ovFinish.classList.remove('show');
+    if (ovCleanup) ovCleanup.style.display = 'none';
+    if (cleanupBarFill) cleanupBarFill.style.width = '0%';
+    if (cleanupPercent) cleanupPercent.textContent = '0%';
+    if (cleanupSpinner) cleanupSpinner.style.display = '';
+    if (cleanupTitle) cleanupTitle.textContent = 'Đang xóa các file đã đăng…';
+    if (cleanupStatus) cleanupStatus.textContent = 'Đang chuẩn bị dọn file…';
     mini.classList.remove('show', 'done', 'error');
     uploadMinimized = false;
     setMini(0, 'Đang chuẩn bị…', '0%', 'running');
@@ -829,6 +968,79 @@
     });
   }
 
+  function runCleanupAnimation(data, onComplete) {
+    const files = (data.files || []).map((f, idx) => ({ f, idx }))
+      .filter(({ f }) => f.status === 'done' && (f.deleted || f.cleanup_status === 'deleted' || f.cleanup_status === 'error'));
+    if (!data.cleanup_enabled || !files.length || !ovCleanup) {
+      onComplete();
+      return;
+    }
+
+    ovTitle.textContent = '🧹 Đang xóa các file đã đăng…';
+    ovFile.textContent = `Chuẩn bị dọn ${files.length} file tạm`;
+    ovHint.style.display = '';
+    ovCleanup.style.display = 'block';
+    cleanupSpinner.style.display = '';
+    cleanupTitle.textContent = 'Đang xóa các file đã đăng…';
+    cleanupBarFill.style.width = '0%';
+    cleanupPercent.textContent = '0%';
+    cleanupStatus.textContent = `0/${files.length} file`;
+    setMini(0, 'Đang xóa file đã đăng…', `0/${files.length} file • 0%`, 'running');
+
+    const stepMs = Math.max(90, Math.min(350, Math.floor(1400 / files.length)));
+    let pos = 0;
+
+    function tickCleanup() {
+      if (pos >= files.length) {
+        const deleted = data.cleanup_deleted || 0;
+        const failed = data.cleanup_failed || 0;
+        cleanupSpinner.style.display = 'none';
+        cleanupBarFill.style.width = '100%';
+        cleanupPercent.textContent = '100%';
+        cleanupTitle.textContent = failed
+          ? `⚠️ Đã dọn ${deleted}/${files.length} file (${failed} file giữ lại)`
+          : `✅ Đã xóa xong ${deleted}/${files.length} file đã đăng`;
+        cleanupStatus.textContent = failed
+          ? `Hoàn tất • giữ lại ${failed} file`
+          : 'Sạch sẽ rồi!';
+        setMini(100, 'Đã xóa file xong', `${deleted}/${files.length} file`, failed ? 'error' : 'done');
+        setTimeout(onComplete, 450);
+        return;
+      }
+
+      const { f, idx } = files[pos];
+      const li = ovSteps.children[idx];
+      if (li) {
+        li.className = 'deleting';
+        const icon = li.querySelector('.st-icon');
+        const name = li.querySelector('.st-name');
+        if (icon) icon.innerHTML = '<span class="st-spinner"></span>';
+        if (name) name.textContent = `${f.name} — đang xóa file…`;
+      }
+
+      const currentPct = Math.round(((pos + 1) / files.length) * 100);
+      setTimeout(() => {
+        if (li) {
+          const okDel = f.deleted || f.cleanup_status === 'deleted';
+          li.className = okDel ? 'done' : 'error';
+          const icon = li.querySelector('.st-icon');
+          const name = li.querySelector('.st-name');
+          if (icon) icon.textContent = okDel ? '🗑️' : '⚠️';
+          if (name) name.textContent = okDel ? `${f.name} — đã xóa file` : `${f.name} — không xóa được file`;
+        }
+        cleanupBarFill.style.width = currentPct + '%';
+        cleanupPercent.textContent = currentPct + '%';
+        cleanupStatus.textContent = `${pos + 1}/${files.length} file`;
+        setMini(currentPct, 'Đang xóa file đã đăng…', `${pos + 1}/${files.length} file • ${currentPct}%`, 'running');
+        pos += 1;
+        tickCleanup();
+      }, stepMs);
+    }
+
+    // Nghỉ một nhịp ngắn để người dùng thấy thanh upload đạt 100% trước khi chuyển sang xóa file
+    setTimeout(tickCleanup, 350);
+  }
+
   function finishOverlay(data) {
     setProgress(100);
     ovPercent.textContent = '100%';
@@ -837,17 +1049,23 @@
     const ok = data.ok || 0;
     const fail = data.fail || 0;
     const skipped = data.skipped || 0;
+    const deleted = data.cleanup_deleted || 0;
+    const delFailed = data.cleanup_failed || 0;
     const allOk = fail === 0;
     const locallyScheduled = data.mode === 'local';
     ovTitle.textContent = locallyScheduled
       ? (allOk ? '✅ Đã xếp lịch cục bộ' : '⚠️ Xếp lịch hoàn tất (có lỗi)')
-      : (allOk ? '🎉 Đăng thành công!' : '⚠️ Hoàn tất (có video lỗi)');
+      : (allOk
+        ? (data.cleanup_enabled && deleted ? '🎉 Đăng & xóa file thành công!' : '🎉 Đăng thành công!')
+        : '⚠️ Hoàn tất (có video lỗi)');
     setMini(
       100,
       locallyScheduled
         ? (allOk ? 'Đã xếp lịch cục bộ' : 'Xếp lịch có lỗi')
         : (allOk ? 'Đăng thành công' : 'Hoàn tất (có lỗi)'),
-      `${ok}/${data.total} video` + (skipped ? ` • bỏ qua ${skipped}` : '')
+      `${ok}/${data.total} video`
+        + (data.cleanup_enabled && deleted ? ` • đã xóa ${deleted}` : '')
+        + (skipped ? ` • bỏ qua ${skipped}` : '')
         + (fail ? ` • lỗi ${fail}` : ''),
       allOk ? 'done' : 'error'
     );
@@ -857,6 +1075,7 @@
     summary.textContent = locallyScheduled
       ? `Đã xếp lịch cục bộ ${ok}/${data.total} video. Chúng chưa được upload lên YouTube; ứng dụng phải chạy đến giờ đã đặt.`
       : `Đã upload ${ok}/${data.total} video`
+        + (data.cleanup_enabled ? `, đã xóa ${deleted} file tạm` + (delFailed ? ` (${delFailed} file giữ lại)` : '') : '')
         + (skipped ? `, bỏ qua ${skipped}` : '')
         + (fail ? `, lỗi ${fail}` : '') + '.';
     ovFinish.appendChild(summary);
@@ -938,8 +1157,12 @@
           if (data.done) {
             finished = true;
             stopPolling();
-            finishOverlay(data);
-            submitBtn.disabled = false;
+            setProgress(100);
+            ovPercent.textContent = '100%';
+            runCleanupAnimation(data, () => {
+              finishOverlay(data);
+              submitBtn.disabled = false;
+            });
           }
         } catch (e) {
           // Lỗi mạng tạm thời: thử lại ở nhịp kế tiếp.

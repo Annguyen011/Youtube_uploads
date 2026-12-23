@@ -137,17 +137,59 @@ def get_prompt_template(name: str) -> dict | None:
 
 
 # ---------------------------------------------------------------------------
-# Cấu hình AI (đọc/ghi config/ai.json)
+# Prompt chuyên gia Top 0.0001% (World-Class Viral Title Strategist)
 # ---------------------------------------------------------------------------
+WORLDCLASS_VIRAL_PROMPT = (
+    "<role>\n"
+    "Bạn là Strategist tối ưu tiêu đề YouTube đẳng cấp Top 0.0001% thế giới "
+    "(tư duy kết hợp Paddy Galloway, MrBeast Packaging Lab, tâm lý học hành vi, "
+    "và kỹ thuật giữ chân người xem/retention).\n"
+    "Nhiệm vụ: Tạo tiêu đề có tỷ lệ dừng lướt (Scroll-Stop) & CTR cao nhất CÓ THỂ "
+    "dựa trên SỰ THẬT bên trong video.\n"
+    "</role>\n\n"
+    "<context>\n"
+    "- Ngôn ngữ đích (BẮT BUỘC): {language}\n"
+    "- Định dạng: {kind} | Thời lượng: {duration}s | Tỉ lệ: {aspect}\n"
+    "- Từ khóa / Tags: {tags}\n"
+    "- Mô tả bổ sung: {description}\n"
+    "- Tên file (CHỈ tham khảo cuối cùng, thường chứa rác/ID): {subject}\n"
+    "</context>\n\n"
+    "<elite_methodology>\n"
+    "1. VISUAL & STORY GROUNDING FIRST: Nếu có khung hình video, hãy phân tích "
+    "chính xác hành động, biểu cảm, chữ trên màn hình, sự tương phản, cao trào "
+    "hoặc kết quả thực tế trong video. KHÔNG bịa tình tiết không có trong video.\n"
+    "2. CURIOSITY GAP + HIGH-STAKES EMOTION: Mở một 'khoảng trống tò mò' không thể "
+    "bỏ qua (câu hỏi chưa lời đáp, nghịch lý, cảnh báo, hoặc màn lật ngược) gắn với "
+    "cảm xúc mạnh (bất ngờ, cảnh tỉnh, đồng cảm, ngưỡng mộ, sợ bỏ lỡ). "
+    "KHÔNG spoil đáp án/kết quả cuối ngay trên tiêu đề.\n"
+    "3. FIRST 40-CHARACTER RULE: Đưa từ khóa/hook gây sốc hoặc tạo tension nhất lên "
+    "40–50 ký tự ĐẦU TIÊN để không bị cắt trên màn hình điện thoại.\n"
+    "4. ALGORITHM & RETENTION ALIGNMENT:\n"
+    "   - Nếu Short: nhịp cực nhanh, câu tự nhiên như lời nói, chạm cảm xúc trong 0.5s, "
+    "dễ kích thích xem lại (loop) hoặc bình luận.\n"
+    "   - Nếu Long: cân bằng Browse (cảm xúc/tò mò) + Search (từ khóa chính rõ ràng), "
+    "lời hứa trong tiêu đề phải khớp nội dung để giữ AVD cao.\n"
+    "5. NATIVE CULTURAL TRANSCREATION: Viết tự nhiên như creator hàng đầu bản xứ bằng "
+    "{language} — dùng nhịp điệu, từ lóng/thành ngữ, cấu trúc câu và hashtag bản địa. "
+    "TUYỆT ĐỐI KHÔNG dịch máy cứng nhắc.\n"
+    "6. ANTI-SLOP BAN LIST: CẤM tuyệt đối các cụm từ rác/mòn/clickbait rẻ tiền như: "
+    "'Xem đến cuối', 'Bạn sẽ bất ngờ', 'Viral', 'Must watch', 'Don\\'t miss', "
+    "'Facebook', '(1)', số lượt xem/reaction, hoặc dãy số ID. CẤM ALL CAPS toàn bộ.\n"
+    "7. INTERNAL TOURNAMENT (chỉ nghĩ trong đầu, KHÔNG in ra): Tự phác thảo 5 góc tiếp "
+    "cận khác nhau (Curiosity Gap, Contrarian/Warning, Transformation, Emotional Mirror, "
+    "Micro-Story) → tự chấm điểm theo Scroll-Stop, Độ chân thực, Rõ nghĩa trong 0.5s, "
+    "và Độ tự nhiên bản ngữ → CHỈ xuất kết quả chiến thắng.\n"
+    "</elite_methodology>\n\n"
+    "<constraints>\n"
+    "- Độ dài TỐI ĐA 100 ký tự (tính cả hashtag).\n"
+    "- Kèm 2–3 hashtag chuẩn nhất cho {language} ở cuối (thêm #Shorts nếu là Short).\n"
+    "- CHỈ trả về tiêu đề theo đúng định dạng yêu cầu, KHÔNG chào hỏi, KHÔNG giải thích.\n"
+    "</constraints>"
+)
+
 # Prompt mặc định. Hỗ trợ các biến: {subject}, {kind}, {duration}, {aspect},
 # {tags}, {description}, {language}. Kết quả LUÔN được cắt còn tối đa 100 ký tự.
-DEFAULT_PROMPT = (
-    "Viết MỘT tiêu đề {language} THẬT HẤP DẪN, gây tò mò, dùng hook mạnh, "
-    "kèm 2-3 hashtag ở cuối, TỐI ĐA 100 ký tự. Nếu có khung hình, ưu tiên "
-    "nội dung thực tế trong video; tên file chỉ để tham khảo.\n"
-    "Chủ đề: {subject}\nĐịnh dạng: {kind}\nThời lượng: {duration}s, tỉ lệ {aspect}\n"
-    "Tags: {tags}\nMô tả: {description}"
-)
+DEFAULT_PROMPT = WORLDCLASS_VIRAL_PROMPT
 
 # Prompt theo ngôn ngữ (dùng khi không có prompt tùy chỉnh)
 LANGUAGE_PROMPTS = {
@@ -205,8 +247,21 @@ SUC_KHOE_PROMPT = (
 
 # Các mẫu prompt nhanh (chọn ở trang Thiết lập)
 PROMPT_PRESETS = {
-    "mac_dinh": {"label": "Mặc định (hấp dẫn chung)", "prompt": DEFAULT_PROMPT},
-    "suc_khoe": {"label": "Kênh sức khỏe (tâm lý học)", "prompt": SUC_KHOE_PROMPT},
+    "chuyen_gia_viral": {
+        "label": "🏆 Chuyên gia Top 0.0001% (Viral & CTR tối đa, đa ngôn ngữ)",
+        "prompt": WORLDCLASS_VIRAL_PROMPT,
+    },
+    "suc_khoe": {"label": "🧠 Kênh sức khỏe (tâm lý học)", "prompt": SUC_KHOE_PROMPT},
+    "mac_dinh": {
+        "label": "⚡ Ngắn gọn (nhanh, chuẩn)",
+        "prompt": (
+            "Viết MỘT tiêu đề {language} THẬT HẤP DẪN, gây tò mò, dùng hook mạnh, "
+            "kèm 2-3 hashtag ở cuối, TỐI ĐA 100 ký tự. Nếu có khung hình, ưu tiên "
+            "nội dung thực tế trong video; tên file chỉ để tham khảo.\n"
+            "Chủ đề: {subject}\nĐịnh dạng: {kind}\nThời lượng: {duration}s, tỉ lệ {aspect}\n"
+            "Tags: {tags}\nMô tả: {description}"
+        ),
+    },
 }
 
 
@@ -254,11 +309,22 @@ _METRIC_RE = re.compile(
 )
 
 
+_NOISE_PREFIX_RE = re.compile(
+    r"(?:\(\s*\d+\s*\)\s*)?"
+    r"\b(?:facebook|fb|tiktok|reels?|instagram|ig|youtube|yt|douyin|video|clip|reel)\b"
+    r"(?:\s*\[\s*\d+\s*\])?",
+    re.IGNORECASE,
+)
+
+
 def _strip_metrics(text: str, remove_hashtags: bool = True) -> str:
     """Loại bỏ số lượt xem, lượt tương tác, dãy số ID thừa khỏi chuỗi."""
     if not text:
         return text
     text = _METRIC_RE.sub(" ", text)
+    # Dọn bracket ID kiểu [772814235856229] hoặc (1)
+    text = re.sub(r"\[\s*\d{4,}\s*\]", " ", text)
+    text = re.sub(r"^\s*\(\s*\d+\s*\)\s*", "", text)
     # Dọn dấu phân tách, dấu phẩy, hashtag thừa
     text = re.sub(r"\s*[|｜·•]\s*", " ", text)
     text = re.sub(r"\s*,\s*", ", ", text)
@@ -303,20 +369,31 @@ def _fill_prompt(template: str, probe: dict, filename: str, tags, description: s
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
+def _resolve_language(language: str = None) -> str:
+    """Chuẩn hóa mã ngôn ngữ; nếu không truyền thì đọc từ config."""
+    if language and language in LANGUAGES:
+        return language
+    cfg_lang = read_ai_config().get("language", "vi")
+    return cfg_lang if cfg_lang in LANGUAGES else "vi"
+
+
 def suggest_titles(video_probe: dict, filename: str, tags=None,
-                   description: str = "", video_frames=None, trends=None) -> list:
+                   description: str = "", video_frames=None, trends=None,
+                   language: str = None) -> list:
     """Trả về danh sách tiêu đề gợi ý cho video."""
     titles, _ = suggest_titles_with_status(
-        video_probe, filename, tags, description, video_frames, trends
+        video_probe, filename, tags, description, video_frames, trends,
+        language=language,
     )
     return titles
 
 
 def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
                                description: str = "", video_frames=None,
-                               trends=None) -> tuple:
+                               trends=None, language: str = None) -> tuple:
     """Gợi ý tiêu đề và cho biết AI bên ngoài có tạo được kết quả hay không."""
     kind = video_probe.get("kind", "long")
+    lang = _resolve_language(language)
     cfg = read_ai_config()
     provider = cfg.get("provider", "heuristic")
     api_key = cfg.get("api_key", "")
@@ -326,33 +403,35 @@ def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
         try:
             titles = _call_api_provider(provider, api_key, video_probe,
                                         filename, tags, description,
-                                        video_frames, trends)
+                                        video_frames, trends, language=lang)
             if titles:
                 return [clean_title(title) for title in titles[:5]], True
         except Exception as exc:  # noqa: BLE001
             print(f"[AI] {provider} lỗi, fallback heuristic: {exc}")
 
-    return _heuristic(filename, kind, video_probe, tags, description), False
+    return _heuristic(filename, kind, video_probe, tags, description, language=lang), False
 
 
 def generate_title(video_probe: dict, filename: str, tags=None,
                    description: str = "", video_frames=None,
-                   trends=None) -> str:
+                   trends=None, language: str = None) -> str:
     """Sinh MỘT tiêu đề hấp dẫn (có hashtag) tối đa 100 ký tự.
 
     Dùng cho batch upload: mỗi video được gợi ý 1 tiêu đề nhanh.
     """
     title, _ = generate_title_with_status(
-        video_probe, filename, tags, description, video_frames, trends
+        video_probe, filename, tags, description, video_frames, trends,
+        language=language,
     )
     return title
 
 
 def generate_title_with_status(video_probe: dict, filename: str, tags=None,
                                description: str = "", video_frames=None,
-                               trends=None) -> tuple:
+                               trends=None, language: str = None) -> tuple:
     """Sinh tiêu đề và cho biết AI bên ngoài có tạo được kết quả hay không."""
     kind = video_probe.get("kind", "long")
+    lang = _resolve_language(language)
     cfg = read_ai_config()
     provider = cfg.get("provider", "heuristic")
     api_key = cfg.get("api_key", "")
@@ -362,13 +441,13 @@ def generate_title_with_status(video_probe: dict, filename: str, tags=None,
         try:
             title = _call_api_single(provider, api_key, video_probe,
                                      filename, tags, description,
-                                     video_frames, trends)
+                                     video_frames, trends, language=lang)
             if title:
                 return clean_title(title), True
         except Exception as exc:  # noqa: BLE001
             print(f"[AI] {provider} lỗi, fallback heuristic: {exc}")
 
-    return _heuristic_single(filename, kind, video_probe, tags, description), False
+    return _heuristic_single(filename, kind, video_probe, tags, description, language=lang), False
 
 
 # ---------------------------------------------------------------------------
@@ -386,31 +465,79 @@ _HOOKS_LONG = [
 
 
 def _clean_words(filename: str) -> str:
-    """Tách từ khóa từ tên file: bỏ đuôi, dấu gạch, viết hoa từng từ."""
+    """Tách từ khóa từ tên file: bỏ đuôi, dấu gạch, tiền tố rác, viết hoa từng từ."""
     name = os.path.splitext(_strip_metrics(filename))[0]
+    name = _NOISE_PREFIX_RE.sub(" ", name)
+    name = re.sub(r"[\[\]()]+", " ", name)
     # Thay dấu phân tách bằng khoảng trắng
     name = re.sub(r"[-_.]+", " ", name)
-    name = re.sub(r"\b\d{4,}\b", "", name)  # bỏ năm như 2024
+    name = re.sub(r"\b\d{4,}\b", "", name)  # bỏ năm/ID dài
     words = [w for w in name.split() if len(w) > 1]
     if not words:
-        words = ["video"]
+        return "video"
     # Viết hoa
     return " ".join(w[:1].upper() + w[1:] for w in words)
 
 
-def _heuristic(filename, kind, probe, tags, description) -> list:
+_LANG_HOOKS_SHORT = {
+    "vi": ["Sự thật ít ai để ý", "Khoảnh khắc đáng nhớ", "Điều khiến ai cũng dừng lại", "Mẹo cực hay"],
+    "en": ["What nobody noticed", "Wait for the twist", "Most people miss this", "Unbelievable moment"],
+    "ja": ["誰も気づかなかった瞬間", "意外と知らない真実", "これは見逃せない", "まさかの展開"],
+    "ko": ["아무도 몰랐던 반전", "놓치면 아까운 순간", "진짜 핵심은 여기", "생각보다 큰 차이"],
+    "zh": ["大多数人都忽略的细节", "没想到结果是这样", "关键就在这一刻", "看完豁然开朗"],
+    "zh-TW": ["大多數人都忽略的細節", "沒想到結果是這樣", "關鍵就在這一刻", "看完豁然開朗"],
+    "es": ["Lo que nadie nota", "Nadie esperaba esto", "El detalle clave", "Momento increíble"],
+    "fr": ["Ce que personne ne voit", "Personne ne s'y attendait", "Le détail qui change tout"],
+    "de": ["Was kaum jemand bemerkt", "Damit rechnet niemand", "Der entscheidende Moment"],
+    "pt": ["O que ninguém percebe", "Ninguém esperava isso", "O detalhe que muda tudo"],
+    "th": ["สิ่งที่หลายคนไม่ทันสังเกต", "จุดเปลี่ยนที่คาดไม่ถึง", "เรื่องจริงที่ต้องรู้"],
+    "id": ["Hal yang jarang disadari", "Momen tak terduga", "Fakta yang sering terlewat"],
+}
+
+_LANG_HASHTAGS_SHORT = {
+    "vi": "#Shorts #xuhuong #fyp",
+    "en": "#Shorts #trending #fyp",
+    "ja": "#Shorts #おすすめ #バズり",
+    "ko": "#Shorts #추천 #이슈",
+    "zh": "#Shorts #热门 #推荐",
+    "zh-TW": "#Shorts #熱門 #推薦",
+    "es": "#Shorts #parati #viral",
+    "fr": "#Shorts #pourtoi #tendance",
+    "de": "#Shorts #fürdich #trend",
+    "pt": "#Shorts #paravoce #viral",
+    "th": "#Shorts #มาแรง #fyp",
+    "id": "#Shorts #fyp #trending",
+}
+
+_LANG_HASHTAGS_LONG = {
+    "vi": "#kienthuc #xuhuong",
+    "en": "#explained #guide",
+    "ja": "#解説 #まとめ",
+    "ko": "#정보 #꿀팁",
+    "zh": "#科普 #干货",
+    "zh-TW": "#科普 #乾貨",
+    "es": "#guia #aprende",
+    "fr": "#guide #astuces",
+    "de": "#tipps #wissen",
+    "pt": "#guia #dicas",
+    "th": "#ความรู้ #แนะนำ",
+    "id": "#edukasi #tips",
+}
+
+
+def _heuristic(filename, kind, probe, tags, description, language: str = "vi") -> list:
     subject = _clean_words(filename)
     titles = []
     labels = ["", " | #Shorts" if kind == "short" else ""]
+    lang = language if language in LANGUAGES else "vi"
 
     if kind == "short":
-        templates = [
-            f"{subject}",
-        ]
-        templates += [f"{subject} — {hook}" for hook in _HOOKS_SHORT]
+        hooks = _LANG_HOOKS_SHORT.get(lang, _HOOKS_SHORT)
+        templates = [f"{subject}"] if subject != "video" else []
+        templates += [f"{subject} — {hook}" if subject != "video" else hook for hook in hooks]
     else:
         templates = [
-            f"{subject} | {hook}" for hook in _HOOKS_LONG
+            f"{subject} | {hook}" if subject != "video" else hook for hook in _HOOKS_LONG
         ]
 
     for i, t in enumerate(templates[:6]):
@@ -423,9 +550,10 @@ _SHORT_HASHTAGS = "#Shorts #fyp #xuhuong"
 _LONG_HASHTAGS = "#hướng_dẫn #mẹo_hay"
 
 
-def _heuristic_single(filename, kind, probe, tags, description) -> str:
+def _heuristic_single(filename, kind, probe, tags, description, language: str = "vi") -> str:
     """Sinh 1 tiêu đề hấp dẫn (có hashtag) ≤ 100 ký tự, không cần key."""
     subject = _clean_words(filename)
+    lang = language if language in LANGUAGES else "vi"
 
     # Lấy thêm từ khóa từ tags để tiêu đề "chạm" hơn
     extra = ""
@@ -434,66 +562,72 @@ def _heuristic_single(filename, kind, probe, tags, description) -> str:
         extra_words = [t for t in extra_words if 2 <= len(t) <= 15]
         extra = " ".join(extra_words[:2]).strip()
     if extra:
-        subject = f"{subject} {extra}"
+        subject = extra if subject == "video" else f"{subject} {extra}"
 
     if kind == "short":
-        hook = random.choice(["Đừng bỏ lỡ", "Xem đến cuối", "Bạn sẽ bất ngờ",
-                              "Viral", "Mẹo cực hay", "Ít ai biết"])
-        base = f"{subject} — {hook} {_SHORT_HASHTAGS}"
+        hooks = _LANG_HOOKS_SHORT.get(lang, _HOOKS_SHORT)
+        hashtags = _LANG_HASHTAGS_SHORT.get(lang, _SHORT_HASHTAGS)
+        hook = random.choice(hooks)
+        base = f"{hook} {hashtags}" if subject == "video" else f"{subject} — {hook} {hashtags}"
     else:
+        hashtags = _LANG_HASHTAGS_LONG.get(lang, _LONG_HASHTAGS)
         hook = random.choice(["Hướng dẫn đầy đủ", "Bí quyết", "Chi tiết A-Z",
                               "Góc nhìn mới", "Kinh nghiệm thực tế"])
-        base = f"{subject} | {hook} {_LONG_HASHTAGS}"
+        base = f"{hook} {hashtags}" if subject == "video" else f"{subject} | {hook} {hashtags}"
 
     return clean_title(base)
 # ---------------------------------------------------------------------------
 # Providers qua REST (không cần thêm thư viện)
 # ---------------------------------------------------------------------------
 def _call_api_provider(provider, api_key, probe, filename, tags, description,
-                       video_frames=None, trends=None) -> list:
+                       video_frames=None, trends=None, language: str = None) -> list:
     kind = probe.get("kind", "long")
-    duration = probe.get("duration", 0)
+    duration = probe.get("duration", 0) or 0
     aspect = probe.get("aspect", "?")
     subject = _clean_words(filename)
 
-    cfg = read_ai_config()
-    language = cfg.get("language", "vi")
-    lang_label = LANGUAGES.get(language, LANGUAGES["vi"])["label"]
+    lang = _resolve_language(language)
+    lang_label = LANGUAGES.get(lang, LANGUAGES["vi"])["label"]
 
     system = (
-        "Bạn là chuyên gia viết tiêu đề YouTube hấp dẫn. "
+        "Bạn là chuyên gia chiến lược tiêu đề YouTube đẳng cấp Top 0.0001% thế giới. "
         f"{_video_grounding_instruction(video_frames)} "
         "Luôn trả về ĐÚNG định dạng JSON: {\"titles\": [\"...\", \"...\", ...]}. "
         "Chỉ trả về JSON, không thêm gì khác."
     )
-    short_note = "Thêm '#Shorts' vào vài tiêu đề." if kind == "short" else ""
+    short_note = "Thêm '#Shorts' ở cuối mỗi tiêu đề." if kind == "short" else ""
     clean_tags = ", ".join(_strip_metrics(tag) for tag in (tags or []))
     clean_description = _strip_metrics(description or "")
     user = (
-        f"Viết 5 tiêu đề {lang_label} THẬT HẤP DẪN, gây tò mò, hook mạnh, "
-        f"mỗi tiêu đề TỐI ĐA 100 ký tự và kèm 2-3 hashtag ở cuối.\n"
-        f"Chủ đề: {subject}\nĐịnh dạng: {'Short dọc' if kind == 'short' else 'Long ngang'}\n"
+        f"Áp dụng tư duy Top 0.0001% Strategist (Curiosity Gap + Cảm xúc mạnh + "
+        f"40 ký tự đầu quyết định CTR + Ngôn ngữ bản xứ {lang_label}, KHÔNG dịch máy, "
+        f"CẤM cụm từ rác như 'Xem đến cuối', 'Viral', 'Bạn sẽ bất ngờ', 'Facebook').\n"
+        f"Viết 5 tiêu đề {lang_label} theo 5 góc khác nhau "
+        f"(Curiosity Gap, Contrarian/Warning, Transformation, Emotional Mirror, Micro-Story), "
+        f"mỗi tiêu đề TỐI ĐA 100 ký tự và kèm 2-3 hashtag bản địa ở cuối.\n"
+        f"Định dạng: {'Short dọc' if kind == 'short' else 'Long ngang'} | "
         f"Thời lượng: {duration:.0f}s, tỉ lệ {aspect}\n"
-        f"Tags: {clean_tags}\nMô tả: {clean_description[:150]}\n{short_note}"
+        f"Tags: {clean_tags}\nMô tả: {clean_description[:200]}\n"
+        f"Tên file (chỉ tham khảo phụ): {subject}\n{short_note}"
     )
     user = _add_trend_context(user, trends)
     return _call_provider_text(provider, api_key, system, user, video_frames)
 
 
 def _call_api_single(provider, api_key, probe, filename, tags, description,
-                     video_frames=None, trends=None) -> str:
+                     video_frames=None, trends=None, language: str = None) -> str:
     """Gọi provider để lấy MỘT tiêu đề duy nhất (có hashtag, ≤100 ký tự)."""
     system = (
-        "Bạn là chuyên gia viết tiêu đề YouTube hấp dẫn. "
+        "Bạn là chuyên gia chiến lược tiêu đề YouTube đẳng cấp Top 0.0001% thế giới. "
         f"{_video_grounding_instruction(video_frames)} "
         "Luôn trả về ĐÚNG định dạng JSON: {\"titles\": [\"<tiêu đề>\"]}. "
-        "Chỉ 1 tiêu đề, không thêm gì khác."
+        "Chỉ 1 tiêu đề chiến thắng, không thêm gì khác."
     )
     # Dùng prompt tùy chỉnh nếu người dùng đã đặt ở trang Thiết lập
     cfg = read_ai_config()
     prompt = (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
-    language = cfg.get("language", "vi")
-    user = _fill_prompt(prompt, probe, filename, tags, description, language)
+    lang = _resolve_language(language)
+    user = _fill_prompt(prompt, probe, filename, tags, description, lang)
     user = _add_trend_context(user, trends)
     titles = _call_provider_text(provider, api_key, system, user, video_frames)
     return titles[0] if titles else ""

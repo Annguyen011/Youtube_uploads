@@ -4,6 +4,7 @@ import os
 import threading
 
 import googleapiclient.discovery
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
@@ -96,8 +97,18 @@ def _load_credentials_locked():
         )
 
     if creds.expired and creds.refresh_token:
-        creds.refresh(Request())
-        save_credentials(creds)
+        try:
+            creds.refresh(Request())
+            save_credentials(creds)
+        except RefreshError:
+            try:
+                os.remove(config.TOKEN_FILE)
+            except OSError:
+                pass
+            raise YouTubeError(
+                "Phiên đăng nhập YouTube đã hết hạn hoặc bị thu hồi. "
+                "Vui lòng kết nối lại tài khoản."
+            )
     if not creds.valid:
         raise YouTubeError("Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.")
     return creds
