@@ -1788,3 +1788,226 @@ html[data-theme="dark"] code {
   padding: 1px 5px;
   border-radius: 5px;
 }
+
+/* ==========================================================================
+   Discoverability Keywords Panel
+   ========================================================================== */
+.kw-panel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: #f8fafc;
+}
+.kw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.kw-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #c7d2fe;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform .1s, background .15s;
+}
+.kw-chip:hover {
+  transform: translateY(-1px);
+  background: #dbeafe;
+}
+
+/* ==========================================================================
+   High-Contrast Dark Mode Fix (all surfaces & text)
+   ========================================================================== */
+html[data-theme="dark"] {
+  --text: #f1f5f9;
+  --muted: #b8c4d4;
+  --border: #2c3a52;
+  --border-strong: #3e506e;
+}
+
+html[data-theme="dark"] h1,
+html[data-theme="dark"] h2,
+html[data-theme="dark"] h3,
+html[data-theme="dark"] h4,
+html[data-theme="dark"] strong,
+html[data-theme="dark"] label,
+html[data-theme="dark"] .section-title,
+html[data-theme="dark"] .vr-name,
+html[data-theme="dark"] .brand {
+  color: #f8fafc;
+}
+
+html[data-theme="dark"] .muted,
+html[data-theme="dark"] small,
+html[data-theme="dark"] .vr-meta,
+html[data-theme="dark"] .vr-count,
+html[data-theme="dark"] .vr-sched-label,
+html[data-theme="dark"] .footer {
+  color: #b8c4d4;
+}
+
+html[data-theme="dark"] ::placeholder {
+  color: #7c8da6;
+  opacity: 1;
+}
+
+html[data-theme="dark"] .radio-opt,
+html[data-theme="dark"] .step,
+html[data-theme="dark"] .prompt-builder,
+html[data-theme="dark"] .vr-schedule-row,
+html[data-theme="dark"] .kw-panel {
+  background: #172133;
+  border-color: var(--border);
+  color: var(--text);
+}
+html[data-theme="dark"] .radio-opt:hover {
+  background: #1f2d45;
+  border-color: var(--accent);
+}
+html[data-theme="dark"] .form-group input[type="file"] {
+  background: #121a29;
+  border-color: var(--border-strong);
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .form-group input[type="file"]::file-selector-button {
+  background: rgba(244, 63, 94, .2);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, .35);
+}
+html[data-theme="dark"] .form-group input[type="file"]::file-selector-button:hover {
+  background: rgba(244, 63, 94, .32);
+}
+html[data-theme="dark"] .form-group select:disabled,
+html[data-theme="dark"] input:disabled {
+  background: #101724;
+  color: #7c8da6;
+  border-color: #253147;
+}
+html[data-theme="dark"] .table tbody tr:hover {
+  background: rgba(148, 163, 184, .09);
+}
+html[data-theme="dark"] .badge-skipped,
+html[data-theme="dark"] .badge-pending,
+html[data-theme="dark"] .badge-private,
+html[data-theme="dark"] .badge-format {
+  background: #273449;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .badge-long {
+  background: rgba(168, 85, 247, .24);
+  color: #e9d5ff;
+}
+html[data-theme="dark"] .badge-short {
+  background: rgba(59, 130, 246, .24);
+  color: #bfdbfe;
+}
+html[data-theme="dark"] .badge-done {
+  background: rgba(16, 185, 129, .22);
+  color: #a7f3d0;
+}
+html[data-theme="dark"] .badge-error {
+  background: rgba(239, 68, 68, .22);
+  color: #fecaca;
+}
+html[data-theme="dark"] .badge-scheduled {
+  background: rgba(245, 158, 11, .22);
+  color: #fde68a;
+}
+html[data-theme="dark"] .vr-remove {
+  background: rgba(239, 68, 68, .18);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, .35);
+}
+html[data-theme="dark"] .vr-remove:hover {
+  background: #dc2626;
+  color: #fff;
+}
+html[data-theme="dark"] .upload-modal-head,
+html[data-theme="dark"] .upload-min-btn {
+  color: #f8fafc;
+}
+html[data-theme="dark"] .upload-min-btn {
+  background: #222f46;
+  border-color: var(--border-strong);
+}
+html[data-theme="dark"] .upload-steps li.uploading {
+  background: rgba(99, 102, 241, .24);
+  color: #e0e7ff;
+}
+html[data-theme="dark"] .upload-steps li.done {
+  background: rgba(16, 185, 129, .2);
+  color: #a7f3d0;
+}
+html[data-theme="dark"] .upload-steps li.error {
+  background: rgba(239, 68, 68, .2);
+  color: #fecaca;
+}
+html[data-theme="dark"] .kw-chip {
+  background: rgba(99, 102, 241, .24);
+  border-color: rgba(129, 140, 248, .45);
+  color: #e0e7ff;
+}
+html[data-theme="dark"] .kw-chip:hover {
+  background: rgba(99, 102, 241, .38);
+}
+html[data-theme="dark"] .video-row {
+  background: #172133;
+  border-color: var(--border-strong);
+}
+html[data-theme="dark"] .quick-tile .qt-icon {
+  background: rgba(99, 102, 241, .2);
+}
+html[data-theme="dark"] .quick-tile.rose .qt-icon {
+  background: rgba(244, 63, 94, .2);
+}
+html[data-theme="dark"] .quick-tile.emerald .qt-icon {
+  background: rgba(16, 185, 129, .2);
+}
+html[data-theme="dark"] .quick-tile.amber .qt-icon {
+  background: rgba(245, 158, 11, .2);
+}
+html[data-theme="dark"] a {
+  color: #fb7185;
+}
+html[data-theme="dark"] a:hover {
+  color: #fda4af;
+}
+html[data-theme="dark"] .btn-primary,
+html[data-theme="dark"] .btn-primary:hover {
+  color: #fff;
+}
+html[data-theme="dark"] .nav-links a {
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .nav-links a.active {
+  color: #fda4af;
+  background: rgba(244, 63, 94, .18);
+}
+html[data-theme="dark"] .disconnect-btn {
+  background: rgba(239, 68, 68, .18);
+  border-color: rgba(239, 68, 68, .4);
+  color: #fca5a5;
+}
+html[data-theme="dark"] .disconnect-btn:hover {
+  background: #dc2626;
+  color: #fff;
+}

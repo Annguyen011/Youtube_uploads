@@ -1,9 +1,11 @@
 """Xác thực OAuth 2.0 và upload video lên YouTube qua Data API v3."""
 import json
 import os
+import random
 import re
 import shutil
 import threading
+import time
 from datetime import datetime
 
 import googleapiclient.discovery
@@ -313,8 +315,20 @@ def get_channel_info():
     }
 
 
+_TRENDS_CACHE = {}
+_TRENDS_CACHE_LOCK = threading.Lock()
+_TRENDS_CACHE_TTL = 600  # 10 phút
+
+
 def get_trending_video_titles(region_code: str = "VN", limit: int = 20) -> list:
-    """Lấy tiêu đề video phổ biến gần đây theo khu vực từ YouTube Data API."""
+    """Lấy tiêu đề video phổ biến gần đây (có TTL cache 10 phút tiết kiệm quota)."""
+    cache_key = (region_code, limit)
+    now = time.monotonic()
+    with _TRENDS_CACHE_LOCK:
+        cached = _TRENDS_CACHE.get(cache_key)
+        if cached and (now - cached[0]) < _TRENDS_CACHE_TTL:
+            return list(cached[1])
+
     youtube = build_youtube()
     response = youtube.videos().list(
         part="snippet",
@@ -323,11 +337,14 @@ def get_trending_video_titles(region_code: str = "VN", limit: int = 20) -> list:
         hl="vi",
         maxResults=min(max(limit, 1), 50),
     ).execute()
-    return [
+    titles = [
         item.get("snippet", {}).get("title", "").strip()
         for item in response.get("items", [])
         if item.get("snippet", {}).get("title", "").strip()
     ]
+    with _TRENDS_CACHE_LOCK:
+        _TRENDS_CACHE[cache_key] = (now, titles)
+    return list(titles)
 
 
 def _parse_rfc3339(value: str):
@@ -489,7 +506,8 @@ def upload_video(path: str, title: str, description: str, tags, privacy: str,
     if publish_at:
         body["status"]["publishAt"] = publish_at
 
-    media = MediaFileUpload(path, chunksize=5 * 1024 * 1024, resumable=True)
+    # Chunk 16 MB (bội số của 256 KB theo chuẩn Google Resumable Upload) giảm ~3.2x round-trip HTTP
+    media = MediaFileUpload(path, chunksize=16 * 1024 * 1024, resumable=True)
 
     request = youtube.videos().insert(
         part="snippet,status", body=body, media_body=media
@@ -501,17 +519,20 @@ def upload_video(path: str, title: str, description: str, tags, privacy: str,
     return video_id, f"https://www.youtube.com/watch?v={video_id}"
 
 
-def _resumable_upload(request, progress_cb=None) -> str:
-    """Thực hiện upload resumable, báo tiến trình ra console + callback."""
+def _resumable_upload(request, progress_cb=None, max_retries: int = 4) -> str:
+    """Thực hiện upload resumable kèm exponential backoff + jitter khi lỗi tạm."""
     response = None
+    retries = 0
     while response is None:
         try:
             status, response = request.next_chunk()
+            retries = 0
         except HttpError as exc:
+            status_code = getattr(getattr(exc, "resp", None), "status", None)
             try:
                 payload = json.loads(exc.content.decode("utf-8"))
             except (AttributeError, UnicodeDecodeError, json.JSONDecodeError):
-                raise
+                payload = None
             error_body = payload.get("error") if isinstance(payload, dict) else None
             errors = (
                 error_body.get("errors", [])
@@ -531,7 +552,19 @@ def _resumable_upload(request, progress_cb=None) -> str:
                     "YouTube cho phép upload hoặc kiểm tra xác minh kênh trong "
                     "YouTube Studio."
                 ) from exc
+            if status_code in (500, 502, 503, 504) and retries < max_retries:
+                delay = min(16.0, (2 ** retries) + random.uniform(0.1, 0.8))
+                retries += 1
+                time.sleep(delay)
+                continue
             raise
+        except (OSError, TimeoutError, ConnectionError):
+            if retries >= max_retries:
+                raise
+            delay = min(16.0, (2 ** retries) + random.uniform(0.1, 0.8))
+            retries += 1
+            time.sleep(delay)
+            continue
         if status:
             pct = int(status.progress() * 100)
             print(f"Đang tải lên... {pct}%")

@@ -31,8 +31,8 @@ PROMPT_TEMPLATES_FILE = os.path.join(CONFIG_DIR, "prompt_templates.json")
 SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
 
 # Số video upload SONG SONG tối đa khi đăng nhiều video một lúc.
-# 3 là mức cân bằng tốt giữa tốc độ và giới hạn của YouTube API.
-UPLOAD_CONCURRENCY = 3
+# 4 là mức cân bằng tốt giữa tốc độ và giới hạn an toàn của YouTube API.
+UPLOAD_CONCURRENCY = 4
 
 # Nơi lưu trạng thái các batch upload nền (để xem lại / phục hồi sau restart)
 BATCH_DIR = os.path.join(BASE_DIR, "jobs", "batches")

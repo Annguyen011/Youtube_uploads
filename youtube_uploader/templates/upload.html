@@ -90,6 +90,13 @@
         không đảm bảo tăng lượt xem và không được ưu tiên nếu không sát nội dung.
       </div>
       <div id="gen-status" class="muted small" style="margin-top:8px;"></div>
+      <div id="kw-panel" class="kw-panel" style="display:none;">
+        <div class="kw-head">
+          <span>🎯 Từ khóa &amp; Hashtag gợi ý giúp tăng đề xuất / người xem</span>
+          <button type="button" id="btn-add-all-kw" class="btn btn-secondary btn-sm">➕ Thêm tất cả vào Tags</button>
+        </div>
+        <div id="kw-list" class="kw-list"></div>
+      </div>
     </div>
 
     <div id="video-list" class="video-list"></div>
@@ -680,52 +687,170 @@
     }
   });
 
-  // ---- Tạo tiêu đề cho tất cả ----
-  btnGen.addEventListener('click', async () => {
-    const files = Array.from(fileInput.files);
-    if (!files.length) return;
-    btnGen.disabled = true;
-    btnGen.textContent = '⏳ Đang tạo tiêu đề...';
-    genStatus.textContent = '';
+  // ---- Tạo tiêu đề song song (multitask) & bỏ qua video đã có tiêu đề thủ công ----
+  const kwPanel = document.getElementById('kw-panel');
+  const kwList = document.getElementById('kw-list');
+  const btnAddAllKw = document.getElementById('btn-add-all-kw');
+  let lastSuggestedTags = [];
 
-    const fd = new FormData();
-    files.forEach(f => fd.append('video', f));
-    fd.append('tags', tagsInput.value);
-    fd.append('description', descInput.value);
-    if (titleLangInput && titleLangInput.value) {
-      fd.append('language', titleLangInput.value);
+  function appendTagsToInput(newTags) {
+    const existing = tagsInput.value
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+    const seen = new Set(existing.map(t => t.toLowerCase()));
+    let added = 0;
+    newTags.forEach(tag => {
+      const clean = String(tag || '').replace(/^#+/, '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        existing.push(clean);
+        added += 1;
+      }
+    });
+    tagsInput.value = existing.join(', ');
+    tagsInput.dispatchEvent(new Event('input'));
+    return added;
+  }
+
+  function renderKeywords(tags) {
+    if (!kwPanel || !kwList) return;
+    const unique = [];
+    const seen = new Set();
+    (tags || []).forEach(t => {
+      const clean = String(t || '').replace(/^#+/, '').trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        unique.push(clean);
+      }
+    });
+    lastSuggestedTags = unique;
+    if (!unique.length) {
+      kwPanel.style.display = 'none';
+      return;
+    }
+    kwList.innerHTML = '';
+    unique.forEach(tag => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'kw-chip';
+      chip.textContent = '#' + tag;
+      chip.title = 'Bấm để thêm từ khóa này vào ô Tags';
+      chip.addEventListener('click', () => {
+        const added = appendTagsToInput([tag]);
+        chip.textContent = added ? '✅ #' + tag : '✓ #' + tag;
+        setTimeout(() => chip.textContent = '#' + tag, 1000);
+      });
+      kwList.appendChild(chip);
+    });
+    kwPanel.style.display = 'block';
+  }
+
+  if (btnAddAllKw) {
+    btnAddAllKw.addEventListener('click', () => {
+      const added = appendTagsToInput(lastSuggestedTags);
+      btnAddAllKw.textContent = added ? `✅ Đã thêm ${added} từ khóa` : '✓ Đã có đủ trong Tags';
+      setTimeout(() => btnAddAllKw.textContent = '➕ Thêm tất cả vào Tags', 1500);
+    });
+  }
+
+  btnGen.addEventListener('click', async () => {
+    const allFiles = Array.from(fileInput.files);
+    if (!allFiles.length) return;
+
+    // Bỏ qua các video người dùng đã ghi tiêu đề thủ công (không ghi đè, không tốn API)
+    const manualSet = new Set();
+    const rowByName = new Map();
+    Array.from(videoList.querySelectorAll('.video-row')).forEach(row => {
+      const name = row.dataset.filename;
+      rowByName.set(name, row);
+      const val = (row.querySelector('.vr-title')?.value || '').trim();
+      if (val) manualSet.add(name);
+    });
+
+    const files = allFiles.filter(f => !manualSet.has(f.name));
+    const skippedManual = allFiles.length - files.length;
+
+    if (!files.length) {
+      genStatus.textContent = `ℹ️ Cả ${allFiles.length} video đều đã có tiêu đề thủ công — không tạo đè.`;
+      return;
     }
 
-    try {
+    btnGen.disabled = true;
+    btnGen.textContent = `⚡ Đang tạo song song (${files.length})...`;
+    genStatus.textContent = skippedManual
+      ? `⚡ Đang tạo song song cho ${files.length} video (bỏ qua ${skippedManual} video đã ghi tiêu đề thủ công)...`
+      : `⚡ Đang tạo song song cho ${files.length} video...`;
+
+    // Chia nhỏ thành nhiều chunk và chạy song song 2 request cùng lúc
+    // (mỗi request server lại chạy ThreadPoolExecutor đa luồng bên trong!)
+    const CHUNK_SIZE = 4;
+    const chunks = [];
+    for (let i = 0; i < files.length; i += CHUNK_SIZE) {
+      chunks.push(files.slice(i, i + CHUNK_SIZE));
+    }
+
+    const warnings = [];
+    let trendCount = 0;
+    let visualUsed = false;
+    let completed = 0;
+    const allSuggestedTags = [];
+
+    async function runChunk(chunk) {
+      const fd = new FormData();
+      chunk.forEach(f => fd.append('video', f));
+      fd.append('tags', tagsInput.value);
+      fd.append('description', descInput.value);
+      if (titleLangInput && titleLangInput.value) {
+        fd.append('language', titleLangInput.value);
+      }
       const res = await fetch('/analyze-batch', { method: 'POST', body: fd });
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Lỗi không xác định');
 
-      const warnings = [];
-      data.results.forEach((r) => {
-        const row = Array.from(videoList.querySelectorAll('.video-row'))
-          .find(item => item.dataset.filename === r.filename);
+      if (data.trend_count) trendCount = Math.max(trendCount, data.trend_count);
+      if (data.trend_error) warnings.push(data.trend_error);
+      if (Array.isArray(data.suggested_tags)) allSuggestedTags.push(...data.suggested_tags);
+
+      (data.results || []).forEach((r) => {
+        const row = rowByName.get(r.filename);
         if (!row) return;
         const formatWarning = applyFormat(row, r);
         if (formatWarning) warnings.push(r.filename + ': ' + formatWarning);
         if (r.warning) warnings.push(r.filename + ': ' + r.warning);
+        if (r.visual_analysis) visualUsed = true;
         const titleInput = row.querySelector('.vr-title');
-        if (!titleInput) {
-          throw new Error('Không tìm thấy ô tiêu đề của video. Hãy tải lại trang rồi thử lại.');
+        // Kiểm tra lại lần nữa trước khi gán để tuyệt đối không ghi đè nếu user vừa gõ tay
+        if (titleInput && !titleInput.value.trim()) {
+          titleInput.value = r.title || '';
+          titleInput.dispatchEvent(new Event('input'));
         }
-        titleInput.value = r.title || '';
-        titleInput.dispatchEvent(new Event('input'));
       });
-      if (data.trend_error) warnings.push(data.trend_error);
-      const trendNote = data.trend_count
-        ? ' Đã tham khảo ' + data.trend_count + ' tiêu đề phổ biến trên YouTube Việt Nam.'
-        : '';
-      const visualNote = data.results.some(r => r.visual_analysis)
-        ? ' Gemini đã xem khung hình video.'
-        : '';
-      genStatus.textContent = '✅ Đã tạo tiêu đề cho ' + data.results.length + ' video.'
+
+      completed += chunk.length;
+      genStatus.textContent = `⚡ Đang tạo song song: ${completed}/${files.length} video...`;
+      scheduleSave();
+    }
+
+    try {
+      const CONCURRENCY = Math.min(3, chunks.length);
+      let nextIdx = 0;
+      const runners = Array.from({ length: CONCURRENCY }, async () => {
+        while (nextIdx < chunks.length) {
+          const current = chunks[nextIdx++];
+          await runChunk(current);
+        }
+      });
+      await Promise.all(runners);
+
+      renderKeywords(allSuggestedTags);
+      const uniqueWarnings = Array.from(new Set(warnings)).slice(0, 3);
+      const skipNote = skippedManual ? ` (bỏ qua ${skippedManual} video đã có tiêu đề thủ công)` : '';
+      const trendNote = trendCount ? ` Đã tham khảo ${trendCount} xu hướng YouTube VN.` : '';
+      const visualNote = visualUsed ? ' Gemini đã xem khung hình video.' : '';
+      genStatus.textContent = `✅ Đã tạo song song ${files.length} video${skipNote}.`
         + visualNote + trendNote
-        + (warnings.length ? ' ⚠️ ' + warnings.join('; ') : '');
+        + (uniqueWarnings.length ? ' ⚠️ ' + uniqueWarnings.join('; ') : '');
     } catch (err) {
       genStatus.textContent = '❌ Lỗi: ' + err.message;
     } finally {

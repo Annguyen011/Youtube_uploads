@@ -4,6 +4,7 @@ import json
 import signal
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -739,10 +740,15 @@ def analyze_batch():
     ai_status = ai_engine.ai_config_status()
     trends, trend_error = _title_trends(ai_status)
 
-    results = []
+    # Lưu tất cả file tạm trong request thread trước (FileStorage không an toàn đa luồng)
+    saved_jobs = []
     for file in files:
-        entry = {"filename": file.filename}
         tmp_path = media_probe.save_temp_upload(file)
+        saved_jobs.append((file.filename, tmp_path))
+
+    def _process_one(job):
+        fname, tmp_path = job
+        entry = {"filename": fname}
         try:
             probe = media_probe.probe_video(tmp_path)
             frames = []
@@ -751,7 +757,7 @@ def analyze_batch():
                     tmp_path, probe.get("duration")
                 )
             title, ai_generated = ai_engine.generate_title_with_status(
-                probe, file.filename, tags, description,
+                probe, fname, tags, description,
                 video_frames=frames, trends=trends, language=language,
             )
             entry.update({
@@ -777,11 +783,28 @@ def analyze_batch():
                 os.rmdir(os.path.dirname(tmp_path))
             except OSError:
                 pass
-        results.append(entry)
+        return entry
+
+    # Xử lý song song (multitask) tối đa 8 luồng để tạo hàng loạt tiêu đề nhanh gấp nhiều lần
+    workers = min(8, max(1, len(saved_jobs)))
+    if workers == 1:
+        results = [_process_one(saved_jobs[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(_process_one, saved_jobs))
+
+    generated_titles = [r.get("title", "") for r in results if r.get("title")]
+    dominant_kind = "short" if sum(1 for r in results if r.get("kind") == "short") >= len(results) / 2 else "long"
+    discover = ai_engine.suggest_discoverability_keywords(
+        language=language, kind=dominant_kind, titles=generated_titles
+    )
 
     return jsonify({
         "ok": True,
         "results": results,
+        "workers_used": workers,
+        "suggested_tags": discover["tags"],
+        "suggested_hashtags": discover["hashtags"],
         "ai": ai_status,
         "trend_count": len(trends),
         "trend_error": trend_error,

@@ -10,12 +10,16 @@ Hỗ trợ đa ngôn ngữ: Tiếng Việt, Tiếng Anh, Tiếng Nhật, Tiếng
 Hỗ trợ mẫu prompt do người dùng tạo và lưu (Prompt Builder).
 """
 import base64
+import hashlib
 import json
 import os
 import random
 import re
+import threading
+import time
 import urllib.request
 import urllib.error
+from collections import OrderedDict
 
 import config
 
@@ -702,23 +706,160 @@ def _call_api_provider(provider, api_key, probe, filename, tags, description,
     return _call_provider_text(provider, api_key, system, user, video_frames)
 
 
+# ---------------------------------------------------------------------------
+# Thread-safe LRU + TTL cache & mathematical Title Scoring Algorithm
+# ---------------------------------------------------------------------------
+_TITLE_CACHE = OrderedDict()
+_TITLE_CACHE_LOCK = threading.Lock()
+_TITLE_CACHE_MAX = 512
+_TITLE_CACHE_TTL = 3600  # 1 giờ
+
+_RETRYABLE_HTTP = (429, 500, 502, 503, 504)
+_SLOP_RE = re.compile(
+    r"\b(xem đến cuối|bạn sẽ bất ngờ|must watch|don't miss|click here|facebook|\(1\)|viral)\b",
+    re.IGNORECASE,
+)
+_CURIOSITY_RE = re.compile(
+    r"(\?|!|tại sao|sự thật|bí mật|ít ai|đừng|sai lầm|cảnh báo|ngược lại|không ngờ|lật|"
+    r"why|secret|truth|never|mistake|nobody|hidden|actually|shock|twist|"
+    r"なぜ|真実|秘密|注意|意外|왜|진실|비밀|주의|반전)",
+    re.IGNORECASE,
+)
+
+
+def _cache_key(provider, model, language, kind, subject, tags, description,
+               prompt, video_frames=None) -> str:
+    h = hashlib.blake2b(digest_size=20)
+    parts = [
+        str(provider or ""),
+        str(model or ""),
+        str(language or ""),
+        str(kind or ""),
+        str(subject or ""),
+        ",".join(str(t) for t in (tags or [])),
+        str(description or "")[:200],
+        str(prompt or ""),
+    ]
+    for p in parts:
+        h.update(p.encode("utf-8", errors="ignore"))
+        h.update(b"\x1f")
+    if video_frames:
+        h.update(f"frames:{len(video_frames)}:".encode("ascii"))
+        for fr in video_frames:
+            h.update(hashlib.blake2b(fr, digest_size=8).digest())
+    return h.hexdigest()
+
+
+def _cache_get(key: str):
+    now = time.monotonic()
+    with _TITLE_CACHE_LOCK:
+        entry = _TITLE_CACHE.get(key)
+        if not entry:
+            return None
+        ts, val = entry
+        if now - ts > _TITLE_CACHE_TTL:
+            _TITLE_CACHE.pop(key, None)
+            return None
+        _TITLE_CACHE.move_to_end(key)
+        return val
+
+
+def _cache_set(key: str, val) -> None:
+    now = time.monotonic()
+    with _TITLE_CACHE_LOCK:
+        _TITLE_CACHE[key] = (now, val)
+        _TITLE_CACHE.move_to_end(key)
+        while len(_TITLE_CACHE) > _TITLE_CACHE_MAX:
+            _TITLE_CACHE.popitem(last=False)
+
+
+def score_title(title: str, kind: str = "short") -> float:
+    """Chấm điểm CTR / độ sạch của tiêu đề (0..100) để tự chọn ứng viên tốt nhất."""
+    text = str(title or "").strip()
+    if not text:
+        return 0.0
+    score = 50.0
+    length = len(text)
+    # 1. Khoảng độ dài vàng (hiển thị đẹp trên mobile)
+    if 38 <= length <= 88:
+        score += 18.0
+    elif 24 <= length <= 100:
+        score += 10.0
+    else:
+        score -= 10.0
+    # 2. Hook / Curiosity ở 48 ký tự đầu (First-40 mobile rule)
+    front = text[:48]
+    if _CURIOSITY_RE.search(front):
+        score += 16.0
+    elif _CURIOSITY_RE.search(text):
+        score += 8.0
+    # 3. Con số cụ thể tăng khả năng dừng lướt
+    if re.search(r"\b\d{1,3}\b", front):
+        score += 6.0
+    # 4. Hashtag gọn chuẩn (2-3 hashtag, có #Shorts cho Short)
+    tags = re.findall(r"#[A-Za-z0-9_\u00C0-\u024F\u1E00-\u1EFF\u3040-\u9FFF\uAC00-\uD7AF]+", text)
+    if 2 <= len(tags) <= 3:
+        score += 8.0
+    elif len(tags) == 1:
+        score += 3.0
+    elif len(tags) > 4:
+        score -= 8.0
+    if kind == "short" and any(t.lower() == "#shorts" for t in tags):
+        score += 4.0
+    # 5. Anti-slop penalty
+    slop_hits = len(_SLOP_RE.findall(text))
+    score -= slop_hits * 12.0
+    letters = [c for c in text if c.isalpha()]
+    if len(letters) >= 12 and sum(1 for c in letters if c.isupper()) / len(letters) > 0.75:
+        score -= 12.0
+    return max(0.0, min(100.0, round(score, 1)))
+
+
+def rank_titles(titles: list, kind: str = "short") -> list:
+    """Sắp xếp danh sách tiêu đề theo điểm CTR giảm dần, loại trùng lặp."""
+    seen = set()
+    unique = []
+    for t in titles or []:
+        c = clean_title(t)
+        key = c.lower()
+        if c and key not in seen:
+            seen.add(key)
+            unique.append(c)
+    unique.sort(key=lambda t: score_title(t, kind=kind), reverse=True)
+    return unique
+
+
 def _call_api_single(provider, api_key, probe, filename, tags, description,
                      video_frames=None, trends=None, language: str = None) -> str:
-    """Gọi provider để lấy MỘT tiêu đề duy nhất (có hashtag, ≤100 ký tự)."""
+    """Gọi provider để lấy MỘT tiêu đề duy nhất (có cache + chấm điểm chọn tốt nhất)."""
+    kind = probe.get("kind", "long")
+    cfg = read_ai_config()
+    prompt = (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
+    lang = _resolve_language(language)
+    meta = _provider_meta(provider)
+    model = (cfg.get("model") or "").strip() or meta.get("model", "")
+
+    key = _cache_key(
+        provider, model, lang, kind, filename, tags, description, prompt, video_frames
+    )
+    cached = _cache_get(key)
+    if cached:
+        return cached
+
     system = (
         "Bạn là chuyên gia chiến lược tiêu đề YouTube đẳng cấp Top 0.0001% thế giới. "
         f"{_video_grounding_instruction(video_frames)} "
         "Luôn trả về ĐÚNG định dạng JSON: {\"titles\": [\"<tiêu đề>\"]}. "
         "Chỉ 1 tiêu đề chiến thắng, không thêm gì khác."
     )
-    # Dùng prompt tùy chỉnh nếu người dùng đã đặt ở trang Thiết lập
-    cfg = read_ai_config()
-    prompt = (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
-    lang = _resolve_language(language)
     user = _fill_prompt(prompt, probe, filename, tags, description, lang)
     user = _add_trend_context(user, trends)
     titles = _call_provider_text(provider, api_key, system, user, video_frames)
-    return titles[0] if titles else ""
+    if not titles:
+        return ""
+    best = rank_titles(titles, kind=kind)[0]
+    _cache_set(key, best)
+    return best
 
 
 def _video_grounding_instruction(video_frames) -> str:
@@ -836,6 +977,76 @@ def optimize_title_ideas(raw_title: str, language: str = None, kind: str = "shor
     }
 
 
+_DISCOVER_TAGS = {
+    "vi": {
+        "short": ["shorts", "xuhuong", "fyp", "viral", "meohay", "suthat", "kienthuc", "bimat", "trending", "xemngay"],
+        "long": ["kienthuc", "huongdan", "chiasse", "kinhnghiem", "biquyet", "xuhuong", "meohay", "phattrienbanthan"],
+    },
+    "en": {
+        "short": ["shorts", "viral", "fyp", "trending", "lifehacks", "didyouknow", "mindset", "tips", "mustwatch"],
+        "long": ["tutorial", "explained", "guide", "tips", "secrets", "deepdive", "howto", "trending"],
+    },
+    "ja": {
+        "short": ["shorts", "おすすめ", "バズり", "雑学", "豆知識", "トレンド", "必見"],
+        "long": ["解説", "まとめ", "ノウハウ", "完全版", "おすすめ"],
+    },
+    "ko": {
+        "short": ["shorts", "추천", "꿀팁", "이슈", "트렌드", "반전", "알쓸신잡"],
+        "long": ["정보", "꿀팁", "총정리", "가이드", "리뷰"],
+    },
+    "zh": {
+        "short": ["shorts", "热门", "推荐", "干货", "冷知识", "涨知识", "必看"],
+        "long": ["科普", "干货", "教程", "深度解析", "分享"],
+    },
+    "zh-TW": {
+        "short": ["shorts", "熱門", "推薦", "乾貨", "冷知識", "漲知識", "必看"],
+        "long": ["科普", "乾貨", "教學", "深度解析", "分享"],
+    },
+    "es": {
+        "short": ["shorts", "viral", "parati", "fyp", "datoscuriosos", "trucos", "tendencia"],
+        "long": ["tutorial", "guia", "consejos", "aprende", "secretos"],
+    },
+    "fr": {
+        "short": ["shorts", "pourtoi", "tendance", "astuce", "savoir", "viral"],
+        "long": ["tuto", "guide", "astuces", "explication", "conseils"],
+    },
+}
+
+
+def suggest_discoverability_keywords(language: str = None, kind: str = "short",
+                                     titles: list = None, limit: int = 12) -> dict:
+    """Sinh danh sách từ khóa SEO & hashtag giúp tăng tiếp cận người xem."""
+    lang = _resolve_language(language)
+    bucket = _DISCOVER_TAGS.get(lang, _DISCOVER_TAGS["vi"])
+    base_tags = list(bucket.get("short" if kind == "short" else "long", bucket["short"]))
+
+    # Trích thêm hashtag/từ khóa thực tế xuất hiện trong các tiêu đề vừa tạo
+    extracted = []
+    seen = set()
+    for t in (titles or []):
+        for tag in re.findall(r"#([A-Za-z0-9_\u00C0-\u024F\u1E00-\u1EFF\u3040-\u9FFF\uAC00-\uD7AF]+)", str(t)):
+            low = tag.lower()
+            if len(tag) >= 2 and low not in seen:
+                seen.add(low)
+                extracted.append(tag)
+
+    combined = []
+    used = set()
+    for item in extracted + base_tags:
+        low = item.lower()
+        if low not in used:
+            used.add(low)
+            combined.append(item)
+        if len(combined) >= limit:
+            break
+
+    return {
+        "language": lang,
+        "tags": combined,
+        "hashtags": [f"#{t}" for t in combined[:5]],
+    }
+
+
 def _gemini(meta, api_key, system, user, video_frames=None) -> list:
     model = meta.get("model", "gemini-3.5-flash-lite")
     url = ("https://generativelanguage.googleapis.com/v1beta/models/"
@@ -877,14 +1088,31 @@ def _openai_compatible(meta, api_key, system, user) -> list:
     return _parse_titles(text)
 
 
-def _post_json(url, payload, headers=None) -> dict:
+def _post_json(url, payload, headers=None, max_retries: int = 3) -> dict:
+    """Gửi JSON POST có exponential backoff + jitter khi gặp 429/5xx/lỗi mạng tạm."""
     merged_headers = {"Content-Type": "application/json"}
     if headers:
         merged_headers.update(headers)
-    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
-                                 headers=merged_headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    body = json.dumps(payload).encode("utf-8")
+    last_exc = None
+    for attempt in range(max_retries + 1):
+        req = urllib.request.Request(url, data=body, headers=merged_headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code not in _RETRYABLE_HTTP or attempt >= max_retries:
+                raise
+            delay = min(8.0, (0.6 * (2 ** attempt)) + random.uniform(0.05, 0.35))
+            time.sleep(delay)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            last_exc = exc
+            if attempt >= max_retries:
+                raise
+            delay = min(6.0, (0.5 * (2 ** attempt)) + random.uniform(0.05, 0.3))
+            time.sleep(delay)
+    raise last_exc
 
 
 def _parse_titles(text: str) -> list:
