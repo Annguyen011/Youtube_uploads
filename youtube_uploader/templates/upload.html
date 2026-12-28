@@ -32,9 +32,24 @@
     </div>
     {% endif %}
     <div class="section-title"><span class="step-dot">1</span> Chọn video</div>
+    <div class="tip-box" style="margin:0 0 14px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <strong>📂 Chọn thư mục trực tiếp trên máy <span class="badge badge-done" style="margin-left:4px;">Khuyên dùng • Xóa thật file gốc</span></strong>
+        <button type="button" id="btn-pick-folder" class="btn btn-primary btn-sm">📂 Mở hộp thoại chọn thư mục</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="text" id="local-folder-path" placeholder="Hoặc dán đường dẫn thư mục chứa video (VD: /home/an/Downloads/videos)" style="flex:1;min-width:240px;">
+        <button type="button" id="btn-scan-folder" class="btn btn-secondary btn-sm">🔍 Quét thư mục</button>
+        <button type="button" id="btn-clear-folder" class="btn btn-outline btn-sm" style="display:none;">✕ Thoát chế độ thư mục</button>
+      </div>
+      <small class="muted" style="display:block;margin-top:6px;">
+        Khi chọn bằng thư mục trực tiếp: <strong>không phải copy file qua trình duyệt</strong> (nhanh gấp 10×) và khi đăng xong sẽ <strong>xóa thẳng file gốc trong thư mục máy bạn</strong>.
+      </small>
+      <div id="local-folder-badge" class="small" style="margin-top:6px;display:none;font-weight:600;"></div>
+    </div>
     <div class="form-group">
-      <label for="video">Chọn 1 hoặc nhiều video</label>
-      <input type="file" id="video" name="video" accept="video/*" multiple required>
+      <label for="video">Hoặc chọn file thủ công qua trình duyệt <span class="muted small">(trình duyệt chỉ gửi bản sao, không thể xóa file gốc trên máy)</span></label>
+      <input type="file" id="video" name="video" accept="video/*" multiple>
       <small class="muted">Giữ Ctrl (Windows) hoặc ⌘ (Mac) để chọn nhiều file. Hỗ trợ: mp4, mov, avi, mkv, webm, flv, wmv.</small>
     </div>
     <div class="form-group">
@@ -236,7 +251,13 @@
   const btnAutoSched = document.getElementById('btn-autosched');
   const titleLangInput = document.getElementById('title-language');
   const autoGenOnSelect = document.getElementById('auto-gen-on-select');
+  const btnPickFolder = document.getElementById('btn-pick-folder');
+  const btnScanFolder = document.getElementById('btn-scan-folder');
+  const btnClearFolder = document.getElementById('btn-clear-folder');
+  const localFolderInput = document.getElementById('local-folder-path');
+  const localFolderBadge = document.getElementById('local-folder-badge');
   const uploadedFilenames = new Set({{ (uploaded_filenames or []) | tojson }});
+  let localFiles = [];  // [{path, filename, kind, format_label, duration_text, width, height}]
   const genStatus = document.getElementById('gen-status');
   const submitBtn = document.getElementById('submit-btn');
   const tagsInput = document.getElementById('tags');
@@ -396,7 +417,93 @@
     badge.className = 'vr-score ' + (score >= 80 ? 'high' : (score >= 60 ? 'mid' : 'low'));
   }
 
+  function isLocalMode() {
+    return localFiles.length > 0;
+  }
+
+  function currentItemCount() {
+    return isLocalMode() ? localFiles.length : fileInput.files.length;
+  }
+
+  async function scanLocalFolder(folderPath) {
+    const folder = (folderPath || '').trim();
+    if (!folder) {
+      genStatus.textContent = '⚠️ Hãy chọn hoặc nhập đường dẫn thư mục chứa video.';
+      return;
+    }
+    btnScanFolder.disabled = true;
+    btnScanFolder.textContent = '⏳ Đang quét...';
+    genStatus.textContent = '⏳ Đang quét thư mục và kiểm tra Short/Long...';
+    try {
+      const res = await fetch('/api/local-folder/scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Không quét được thư mục.');
+      // Xóa file trình duyệt nếu có để chuyển hoàn toàn sang chế độ thư mục gốc
+      fileInput.value = '';
+      localFiles = data.files || [];
+      localFolderInput.value = data.folder || folder;
+      if (btnClearFolder) btnClearFolder.style.display = '';
+      if (localFolderBadge) {
+        localFolderBadge.style.display = 'block';
+        localFolderBadge.textContent = `✅ Đang dùng chế độ thư mục gốc (${localFiles.length} video) — đăng xong sẽ xóa thẳng file gốc trong: ${data.folder}`;
+      }
+      renderList();
+      genStatus.textContent = `✅ Đã quét ${localFiles.length} video trực tiếp từ thư mục (đã nhận diện sẵn Short/Long).`;
+      if (autoGenOnSelect && autoGenOnSelect.checked && localFiles.length > 0) {
+        btnGen.click();
+      }
+    } catch (err) {
+      genStatus.textContent = '❌ ' + err.message;
+    } finally {
+      btnScanFolder.disabled = false;
+      btnScanFolder.textContent = '🔍 Quét thư mục';
+    }
+  }
+
+  if (btnPickFolder) {
+    btnPickFolder.addEventListener('click', async () => {
+      btnPickFolder.disabled = true;
+      btnPickFolder.textContent = '⏳ Đang mở hộp thoại...';
+      try {
+        const res = await fetch('/api/local-folder/pick', { method: 'POST' });
+        const data = await res.json();
+        if (data.ok && data.folder) {
+          localFolderInput.value = data.folder;
+          await scanLocalFolder(data.folder);
+        } else if (data.error) {
+          genStatus.textContent = '⚠️ ' + data.error;
+        }
+      } catch (err) {
+        genStatus.textContent = '❌ ' + err.message;
+      } finally {
+        btnPickFolder.disabled = false;
+        btnPickFolder.textContent = '📂 Mở hộp thoại chọn thư mục';
+      }
+    });
+  }
+  if (btnScanFolder) {
+    btnScanFolder.addEventListener('click', () => scanLocalFolder(localFolderInput.value));
+  }
+  if (btnClearFolder) {
+    btnClearFolder.addEventListener('click', () => {
+      localFiles = [];
+      btnClearFolder.style.display = 'none';
+      if (localFolderBadge) localFolderBadge.style.display = 'none';
+      renderList();
+      genStatus.textContent = '';
+    });
+  }
+
   fileInput.addEventListener('change', () => {
+    if (fileInput.files.length > 0 && localFiles.length > 0) {
+      localFiles = [];
+      if (btnClearFolder) btnClearFolder.style.display = 'none';
+      if (localFolderBadge) localFolderBadge.style.display = 'none';
+    }
     renderList();
     if (autoGenOnSelect && autoGenOnSelect.checked && fileInput.files.length > 0) {
       btnGen.click();
@@ -404,20 +511,30 @@
   });
 
   function renderList() {
-    const files = Array.from(fileInput.files);
-    const scheduleDefaults = futureSlots(files.length);
+    const entries = isLocalMode()
+      ? localFiles.map(lf => ({ name: lf.filename, local: lf, file: null }))
+      : Array.from(fileInput.files).map(f => ({ name: f.name, local: null, file: f }));
+    const scheduleDefaults = futureSlots(entries.length);
     videoList.innerHTML = '';
-    files.forEach((f, idx) => {
+    entries.forEach((entry, idx) => {
+      const f = entry.file;
+      const lf = entry.local;
+      const fname = entry.name;
       const row = document.createElement('div');
       row.className = 'video-row';
-      row.dataset.filename = f.name;
-      const alreadyUploaded = uploadedFilenames.has(f.name);
+      row.dataset.filename = fname;
+      if (lf) row.dataset.localPath = lf.path;
+      const alreadyUploaded = uploadedFilenames.has(fname);
       const uploadedBadge = alreadyUploaded
         ? '<span class="badge badge-done vr-uploaded" title="Tên file này đã đăng thành công ở phiên trước">Đã đăng</span>'
         : '';
+      const hiddenLocalInput = lf
+        ? `<input type="hidden" name="local_paths" value="${lf.path.replace(/"/g, '&quot;')}">`
+        : '';
       row.innerHTML = `
+        ${hiddenLocalInput}
         <div class="vr-head">
-          <span class="vr-name" title="${f.name}">${f.name}</span>
+          <span class="vr-name" title="${fname}">${fname}</span>
           ${uploadedBadge}
           <span class="badge badge-format vr-format">—</span>
           <span class="muted small vr-meta"></span>
@@ -441,6 +558,9 @@
           </div>
         </div>`;
       videoList.appendChild(row);
+      if (lf) {
+        applyFormat(row, lf);
+      }
       const titleInput = row.querySelector('.vr-title');
       const count = row.querySelector('.vr-count');
       titleInput.addEventListener('input', () => {
@@ -455,18 +575,32 @@
       if (altBtn && altWrap) {
         altBtn.addEventListener('click', async () => {
           altBtn.disabled = true;
-          altBtn.textContent = '⏳ Đang tạo...';
+          altBtn.textContent = '⏳ Đang nghe & tạo...';
           altWrap.innerHTML = '';
           altWrap.classList.remove('show');
-          const fd = new FormData();
-          fd.append('video', f);
-          fd.append('tags', tagsInput.value);
-          fd.append('description', descInput.value);
-          if (titleLangInput && titleLangInput.value) {
-            fd.append('language', titleLangInput.value);
-          }
           try {
-            const res = await fetch('/analyze', { method: 'POST', body: fd });
+            let res;
+            if (lf) {
+              res = await fetch('/api/local-folder/analyze-one', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  path: lf.path,
+                  tags: tagsInput.value,
+                  description: descInput.value,
+                  language: titleLangInput ? titleLangInput.value : '',
+                }),
+              });
+            } else {
+              const fd = new FormData();
+              fd.append('video', f);
+              fd.append('tags', tagsInput.value);
+              fd.append('description', descInput.value);
+              if (titleLangInput && titleLangInput.value) {
+                fd.append('language', titleLangInput.value);
+              }
+              res = await fetch('/analyze', { method: 'POST', body: fd });
+            }
             const data = await res.json();
             if (!res.ok || !data.ok) throw new Error(data.error || 'Không tạo được gợi ý.');
             if (data.probe) {
@@ -521,14 +655,14 @@
       }));
 
       // Áp lại tiêu đề/lịch đã nhập trước đó cho tệp cùng tên (nếu có)
-      const saved = savedMeta[f.name];
+      const saved = savedMeta[fname];
       if (saved) {
         if (saved.title) {
           titleInput.value = saved.title;
           titleInput.dispatchEvent(new Event('input'));
         }
         if (saved.schedule) schedInput.value = saved.schedule;
-        if (saved.formatText) {
+        if (!lf && saved.formatText) {
           const fmt = row.querySelector('.vr-format');
           fmt.textContent = saved.formatText;
           if (saved.formatClass) {
@@ -537,15 +671,15 @@
               : saved.formatClass + ' vr-format';
           }
         }
-        if (saved.kind) row.dataset.kind = saved.kind;
-        if (saved.metaText && saved.metaText !== '—') {
+        if (!lf && saved.kind) row.dataset.kind = saved.kind;
+        if (!lf && saved.metaText && saved.metaText !== '—') {
           row.querySelector('.vr-meta').textContent = saved.metaText;
         }
       }
     });
-    const hasFiles = files.length > 0;
+    const hasFiles = entries.length > 0;
     if (hasFiles && restoreNote) restoreNote.style.display = 'none';
-    btnProbe.disabled = !hasFiles;
+    btnProbe.disabled = !hasFiles || isLocalMode();
     if (btnKeepShort) btnKeepShort.disabled = !hasFiles;
     if (btnRemoveUploaded) btnRemoveUploaded.disabled = !hasFiles;
     btnGen.disabled = !hasFiles;
@@ -556,6 +690,15 @@
 
   // Xóa video khỏi danh sách (và khỏi input file) -> sẽ KHÔNG được đăng
   function removeFile(idx) {
+    if (isLocalMode()) {
+      localFiles.splice(idx, 1);
+      if (!localFiles.length) {
+        if (btnClearFolder) btnClearFolder.style.display = 'none';
+        if (localFolderBadge) localFolderBadge.style.display = 'none';
+      }
+      renderList();
+      return;
+    }
     const dt = new DataTransfer();
     Array.from(fileInput.files).forEach((f, i) => {
       if (i !== idx) dt.items.add(f);
@@ -565,7 +708,7 @@
   }
 
   function updateSubmitCount() {
-    submitBtn.textContent = '🚀 Đăng ' + fileInput.files.length + ' video';
+    submitBtn.textContent = '🚀 Đăng ' + currentItemCount() + ' video';
   }
 
   // Chỉ hiện/ẩn bảng giờ nhanh (giờ riêng từng video luôn hiển thị)
@@ -699,6 +842,18 @@
 
   // ---- Bỏ video Long, chỉ giữ Short ngay trong danh sách ----
   async function keepOnlyShorts() {
+    if (isLocalMode()) {
+      const before = localFiles.length;
+      localFiles = localFiles.filter(lf => lf.kind !== 'long');
+      const removedLong = before - localFiles.length;
+      if (uploadFilterInput) uploadFilterInput.value = 'short';
+      renderList();
+      scheduleSave();
+      genStatus.textContent = removedLong
+        ? `✅ Đã bỏ ${removedLong} video Long. Chỉ giữ ${localFiles.length} video Short (đã đặt bộ lọc Chỉ đăng Short).`
+        : `✅ Không có video Long nào trong danh sách (giữ ${localFiles.length} video).`;
+      return;
+    }
     const files = Array.from(fileInput.files);
     if (!files.length) return;
     btnKeepShort.disabled = true;
@@ -758,6 +913,17 @@
   // ---- Bỏ các video có tên đã đăng thành công ở phiên trước ----
   if (btnRemoveUploaded) {
     btnRemoveUploaded.addEventListener('click', () => {
+      if (isLocalMode()) {
+        const before = localFiles.length;
+        localFiles = localFiles.filter(lf => !uploadedFilenames.has(lf.filename));
+        const removed = before - localFiles.length;
+        renderList();
+        scheduleSave();
+        genStatus.textContent = removed
+          ? `✅ Đã bỏ ${removed} video đã đăng trước đó. Còn lại ${localFiles.length} video.`
+          : 'ℹ️ Không phát hiện video nào trùng tên với các phiên đã đăng.';
+        return;
+      }
       const dt = new DataTransfer();
       let removed = 0;
       Array.from(fileInput.files).forEach(f => {
@@ -870,8 +1036,9 @@
   }
 
   btnGen.addEventListener('click', async () => {
-    const allFiles = Array.from(fileInput.files);
-    if (!allFiles.length) return;
+    const localMode = isLocalMode();
+    const allItems = localMode ? localFiles.slice() : Array.from(fileInput.files);
+    if (!allItems.length) return;
 
     // Bỏ qua các video người dùng đã ghi tiêu đề thủ công (không ghi đè, không tốn API)
     const manualSet = new Set();
@@ -883,23 +1050,21 @@
       if (val) manualSet.add(name);
     });
 
-    const files = allFiles.filter(f => !manualSet.has(f.name));
-    const skippedManual = allFiles.length - files.length;
+    const files = allItems.filter(item => !manualSet.has(localMode ? item.filename : item.name));
+    const skippedManual = allItems.length - files.length;
 
     if (!files.length) {
-      genStatus.textContent = `ℹ️ Cả ${allFiles.length} video đều đã có tiêu đề thủ công — không tạo đè.`;
+      genStatus.textContent = `ℹ️ Cả ${allItems.length} video đều đã có tiêu đề thủ công — không tạo đè.`;
       return;
     }
 
     btnGen.disabled = true;
-    btnGen.textContent = `⚡ Đang tạo song song (${files.length})...`;
+    btnGen.textContent = `⚡ Đang nghe & tạo (${files.length})...`;
     genStatus.textContent = skippedManual
-      ? `⚡ Đang tạo song song cho ${files.length} video (bỏ qua ${skippedManual} video đã ghi tiêu đề thủ công)...`
-      : `⚡ Đang tạo song song cho ${files.length} video...`;
+      ? `⚡ Đang tạo song song (nghe âm thanh + xem khung hình) cho ${files.length} video (bỏ qua ${skippedManual} video đã ghi tiêu đề thủ công)...`
+      : `⚡ Đang tạo song song (nghe âm thanh + xem khung hình) cho ${files.length} video...`;
 
-    // Chia nhỏ thành nhiều chunk và chạy song song 2 request cùng lúc
-    // (mỗi request server lại chạy ThreadPoolExecutor đa luồng bên trong!)
-    const CHUNK_SIZE = 4;
+    const CHUNK_SIZE = localMode ? 6 : 4;
     const chunks = [];
     for (let i = 0; i < files.length; i += CHUNK_SIZE) {
       chunks.push(files.slice(i, i + CHUNK_SIZE));
@@ -908,18 +1073,33 @@
     const warnings = [];
     let trendCount = 0;
     let visualUsed = false;
+    let audioUsed = false;
     let completed = 0;
     const allSuggestedTags = [];
 
     async function runChunk(chunk) {
-      const fd = new FormData();
-      chunk.forEach(f => fd.append('video', f));
-      fd.append('tags', tagsInput.value);
-      fd.append('description', descInput.value);
-      if (titleLangInput && titleLangInput.value) {
-        fd.append('language', titleLangInput.value);
+      let res;
+      if (localMode) {
+        res = await fetch('/api/local-folder/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paths: chunk.map(x => x.path),
+            tags: tagsInput.value,
+            description: descInput.value,
+            language: titleLangInput ? titleLangInput.value : '',
+          }),
+        });
+      } else {
+        const fd = new FormData();
+        chunk.forEach(f => fd.append('video', f));
+        fd.append('tags', tagsInput.value);
+        fd.append('description', descInput.value);
+        if (titleLangInput && titleLangInput.value) {
+          fd.append('language', titleLangInput.value);
+        }
+        res = await fetch('/analyze-batch', { method: 'POST', body: fd });
       }
-      const res = await fetch('/analyze-batch', { method: 'POST', body: fd });
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'Lỗi không xác định');
 
@@ -934,6 +1114,7 @@
         if (formatWarning) warnings.push(r.filename + ': ' + formatWarning);
         if (r.warning) warnings.push(r.filename + ': ' + r.warning);
         if (r.visual_analysis) visualUsed = true;
+        if (r.audio_analysis) audioUsed = true;
         const titleInput = row.querySelector('.vr-title');
         // Kiểm tra lại lần nữa trước khi gán để tuyệt đối không ghi đè nếu user vừa gõ tay
         if (titleInput && !titleInput.value.trim()) {
@@ -963,9 +1144,11 @@
       const uniqueWarnings = Array.from(new Set(warnings)).slice(0, 3);
       const skipNote = skippedManual ? ` (bỏ qua ${skippedManual} video đã có tiêu đề thủ công)` : '';
       const trendNote = trendCount ? ` Đã tham khảo ${trendCount} xu hướng YouTube VN.` : '';
-      const visualNote = visualUsed ? ' Gemini đã xem khung hình video.' : '';
+      const mediaNote = (audioUsed && visualUsed)
+        ? ' Gemini đã NGHE lời thoại + XEM khung hình video.'
+        : (audioUsed ? ' Gemini đã nghe âm thanh video.' : (visualUsed ? ' Gemini đã xem khung hình video.' : ''));
       genStatus.textContent = `✅ Đã tạo song song ${files.length} video${skipNote}.`
-        + visualNote + trendNote
+        + mediaNote + trendNote
         + (uniqueWarnings.length ? ' ⚠️ ' + uniqueWarnings.join('; ') : '');
     } catch (err) {
       genStatus.textContent = '❌ Lỗi: ' + err.message;
@@ -1381,7 +1564,9 @@
   }
 
   function startUpload() {
-    const files = Array.from(fileInput.files);
+    const files = isLocalMode()
+      ? localFiles.map(lf => ({ name: lf.filename }))
+      : Array.from(fileInput.files);
     uploadStarted = false;
     const uploadId = (window.crypto && crypto.randomUUID)
       ? crypto.randomUUID()
@@ -1393,40 +1578,71 @@
     fd.append('upload_id', uploadId);
 
     let pollTimer = null;
+    let sseSource = null;
     let finished = false;
 
     function stopPolling() {
+      if (sseSource) {
+        sseSource.close();
+        sseSource = null;
+      }
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
       }
     }
 
-    function pollBatch(batchId) {
+    function handleProgressData(data) {
+      if (finished || !data) return;
+      updateOverlay(data);
+      if (data.done) {
+        finished = true;
+        stopPolling();
+        setProgress(100);
+        ovPercent.textContent = '100%';
+        runCleanupAnimation(data, () => {
+          finishOverlay(data);
+          submitBtn.disabled = false;
+        });
+      }
+    }
+
+    function startFallbackPolling(batchId) {
+      if (pollTimer || finished) return;
       const tick = async () => {
         if (finished) return;
         try {
           const r = await fetch('/upload-progress/' + encodeURIComponent(batchId),
                                 { cache: 'no-store' });
           if (!r.ok) return;
-          const data = await r.json();
-          updateOverlay(data);
-          if (data.done) {
-            finished = true;
-            stopPolling();
-            setProgress(100);
-            ovPercent.textContent = '100%';
-            runCleanupAnimation(data, () => {
-              finishOverlay(data);
-              submitBtn.disabled = false;
-            });
-          }
-        } catch (e) {
-          // Lỗi mạng tạm thời: thử lại ở nhịp kế tiếp.
-        }
+          handleProgressData(await r.json());
+        } catch (e) { /* thử lại nhịp sau */ }
       };
       tick();
-      pollTimer = setInterval(tick, 700);
+      pollTimer = setInterval(tick, 600);
+    }
+
+    function pollBatch(batchId) {
+      if (typeof EventSource !== 'undefined') {
+        try {
+          sseSource = new EventSource('/api/upload-stream/' + encodeURIComponent(batchId));
+          sseSource.onmessage = (ev) => {
+            try {
+              handleProgressData(JSON.parse(ev.data));
+            } catch (e) {}
+          };
+          sseSource.onerror = () => {
+            if (!finished) {
+              if (sseSource) { sseSource.close(); sseSource = null; }
+              startFallbackPolling(batchId);
+            }
+          };
+          return;
+        } catch (e) {
+          // fallback below
+        }
+      }
+      startFallbackPolling(batchId);
     }
 
     // Dùng XHR để hiển thị tiến trình TRUYỀN file lên máy chủ (fetch không có).
@@ -1484,8 +1700,8 @@
       privacyInput.focus();
       return;
     }
-    if (!fileInput.files.length) {
-      alert('Bạn chưa chọn tệp video.');
+    if (!currentItemCount()) {
+      alert('Bạn chưa chọn thư mục hoặc tệp video.');
       return;
     }
     startUpload();

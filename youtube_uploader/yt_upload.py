@@ -257,12 +257,18 @@ _CHANNEL_CACHE = {"ts": 0.0, "data": None}
 _CHANNEL_CACHE_LOCK = threading.Lock()
 _CHANNEL_CACHE_TTL = 60  # 60 giây
 
+_VIDEOS_CACHE = {}
+_VIDEOS_CACHE_LOCK = threading.Lock()
+_VIDEOS_CACHE_TTL = 60  # 60 giây
+
 
 def invalidate_caches() -> None:
-    """Xóa cache thông tin kênh khi đổi tài khoản / đăng xuất / xóa video."""
+    """Xóa cache thông tin kênh & danh sách video khi đổi tài khoản / đăng / xóa video."""
     with _CHANNEL_CACHE_LOCK:
         _CHANNEL_CACHE["ts"] = 0.0
         _CHANNEL_CACHE["data"] = None
+    with _VIDEOS_CACHE_LOCK:
+        _VIDEOS_CACHE.clear()
 
 
 def switch_account(account_id: str) -> dict:
@@ -381,8 +387,9 @@ def _parse_rfc3339(value: str):
         return None
 
 
-def list_channel_videos(limit: int = 50, include_private: bool = False) -> list:
-    """Liệt kê video của kênh hiện tại.
+def list_channel_videos(limit: int = 50, include_private: bool = False,
+                        force_refresh: bool = False) -> list:
+    """Liệt kê video của kênh hiện tại (có TTL cache 60s cho trang Video mở tức thì).
 
     Nếu limit=None hoặc limit <= 0: tải ĐẦY ĐỦ toàn bộ video trong danh sách
     tải lên của kênh (phân trang hết playlist `uploads`).
@@ -393,6 +400,14 @@ def list_channel_videos(limit: int = 50, include_private: bool = False) -> list:
       - status="private"   : video riêng tư chưa đặt lịch (nếu include_private=True)
     """
     from datetime import datetime, timezone
+
+    cache_key = (limit, bool(include_private))
+    now_mono = time.monotonic()
+    if not force_refresh:
+        with _VIDEOS_CACHE_LOCK:
+            cached = _VIDEOS_CACHE.get(cache_key)
+            if cached and (now_mono - cached[0]) < _VIDEOS_CACHE_TTL:
+                return [dict(v) for v in cached[1]]
 
     youtube = build_youtube()
     resp = youtube.channels().list(
@@ -479,6 +494,8 @@ def list_channel_videos(limit: int = 50, include_private: bool = False) -> list:
 
     min_dt = datetime.min.replace(tzinfo=timezone.utc)
     videos.sort(key=lambda v: _parse_rfc3339(v["time"]) or min_dt)
+    with _VIDEOS_CACHE_LOCK:
+        _VIDEOS_CACHE[cache_key] = (now_mono, [dict(v) for v in videos])
     return videos
 
 
@@ -552,6 +569,7 @@ def upload_video(path: str, title: str, description: str, tags, privacy: str,
     with _upload_semaphore:
         video_id = _resumable_upload(request, progress_cb=progress_cb)
 
+    invalidate_caches()
     return video_id, f"https://www.youtube.com/watch?v={video_id}"
 
 

@@ -19,6 +19,7 @@
   </script>
 </head>
 <body>
+  <div id="top-progress" aria-hidden="true"></div>
   <nav class="navbar">
     <a class="brand" href="{{ url_for('index') }}">
       <span class="brand-mark" aria-hidden="true"></span>
@@ -150,6 +151,30 @@
         document.documentElement.setAttribute('data-theme', next);
         try { localStorage.setItem('yt_studio_theme', next); } catch (e) {}
         syncIcon();
+      });
+    })();
+    // Hover prefetch + thanh loading mảnh trên cùng giúp chuyển trang siêu mượt
+    (function () {
+      const prefetched = new Set();
+      const bar = document.getElementById('top-progress');
+      function prefetch(href) {
+        if (!href || prefetched.has(href) || href.includes('/logout') || href.includes('/login')) return;
+        prefetched.add(href);
+        const link = document.createElement('link');
+        link.rel = 'prefetch';
+        link.href = href;
+        document.head.appendChild(link);
+      }
+      document.querySelectorAll('.nav-links a[href^="/"]').forEach(a => {
+        const href = a.getAttribute('href');
+        a.addEventListener('mouseenter', () => prefetch(href), { passive: true });
+        a.addEventListener('touchstart', () => prefetch(href), { passive: true });
+        a.addEventListener('click', () => {
+          if (bar) bar.classList.add('loading');
+        });
+      });
+      window.addEventListener('pageshow', () => {
+        if (bar) bar.classList.remove('loading');
       });
     })();
   </script>

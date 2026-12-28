@@ -34,12 +34,20 @@ _FINISHED = ("done", "error", "skipped")
 
 
 def cleanup_upload(path: str) -> None:
-    """Xóa file video tạm và thư mục rỗng chứa nó (nếu có)."""
+    """Xóa file video đã đăng; chỉ xóa thư mục cha rỗng nếu là thư mục tạm trong UPLOAD_DIR."""
     try:
         os.remove(path)
     except FileNotFoundError:
         return
-    parent = os.path.dirname(path)
+    abs_path = os.path.abspath(path)
+    parent = os.path.dirname(abs_path)
+    upload_root = os.path.abspath(config.UPLOAD_DIR)
+    try:
+        in_upload_dir = os.path.commonpath([upload_root, parent]) == upload_root and parent != upload_root
+    except ValueError:
+        in_upload_dir = False
+    if not in_upload_dir:
+        return
     try:
         os.rmdir(parent)
     except OSError as exc:

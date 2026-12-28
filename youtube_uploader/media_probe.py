@@ -160,6 +160,34 @@ def extract_video_frames(path: str, duration: float = None,
     return [frame for frame in results if frame]
 
 
+def extract_video_audio(path: str, duration: float = None,
+                        max_seconds: int = 90) -> bytes:
+    """Trích âm thanh mono nén nhẹ (MP3 16kHz 32kbps, tối đa 90s) trong bộ nhớ.
+
+    Giúp Gemini NGHE toàn bộ lời thoại / câu chuyện trong video thay vì chỉ
+    đoán từ ảnh tĩnh và tên file. Trả về b"" nếu video không có âm thanh.
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return b""
+    clip_len = max_seconds
+    if duration and duration > 0:
+        clip_len = min(max_seconds, int(duration) + 1)
+    cmd = [
+        ffmpeg, "-v", "error", "-i", path,
+        "-vn", "-t", str(clip_len),
+        "-ac", "1", "-ar", "16000", "-b:a", "32k",
+        "-f", "mp3", "pipe:1",
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=20, check=False)
+        if proc.returncode == 0 and proc.stdout and len(proc.stdout) <= 4 * 1024 * 1024:
+            return proc.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return b""
+    return b""
+
+
 def classify(width, height, duration) -> tuple:
     """Phân loại Short/Long. Trả về (kind, reason)."""
     # Thiếu dữ liệu -> không xác định

@@ -2387,3 +2387,28 @@ html[data-theme="dark"] .kw-chip:hover {
 html[data-theme="dark"] .quick-tile:hover {
   border-color: #525969;
 }
+
+/* Top slim loading bar & smooth page transition */
+#top-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 2.5px;
+  width: 0;
+  background: var(--primary);
+  z-index: 100;
+  opacity: 0;
+  pointer-events: none;
+  transition: width .35s ease, opacity .2s ease;
+}
+#top-progress.loading {
+  width: 78%;
+  opacity: 1;
+}
+main.container {
+  animation: page-fade .18s ease-out;
+}
+@keyframes page-fade {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}

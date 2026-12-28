@@ -247,10 +247,14 @@ WORLDCLASS_VIRAL_PROMPT = (
     "dễ kích thích bình luận và chia sẻ.\n"
     "</step_1_auto_genre_detection>\n\n"
     "<step_2_elite_packaging_rules>\n"
-    "1. VISUAL & TRUTH GROUNDING: Dựa vào hành động, biểu cảm, chữ trên màn hình, sự tương phản "
-    "và diễn biến THẬT trong video. TUYỆT ĐỐI KHÔNG bịa chi tiết không có thật.\n"
-    "2. CURIOSITY GAP + HIGH-STAKES EMOTION: Mở một 'khoảng trống tò mò' khiến người xem "
-    "phải dừng tay ngay (nghịch lý, cảnh báo, màn lật ngược, câu hỏi bỏ ngỏ). KHÔNG spoil đáp án.\n"
+    "1. AUDIO & VISUAL GROUNDING (QUAN TRỌNG NHẤT): Nếu có file âm thanh đính kèm, "
+    "HÃY NGHE KỸ TOÀN BỘ LỜI THOẠI để nắm chính xác cốt truyện, nhân vật, con số, nghịch lý "
+    "và cú twist thật sự trong video. Kết hợp với khung hình video (chữ trên màn hình, biểu cảm). "
+    "TUYỆT ĐỐI KHÔNG đoán mò từ tên file bị cắt cụt và KHÔNG bịa tình tiết không có thật.\n"
+    "2. CURIOSITY GAP CỤ THỂ (KHÔNG MƠ HỒ): Mở một 'khoảng trống tò mò' sắc nét dựa trên "
+    "CHI TIẾT THẬT của câu chuyện (ai, làm gì, điều ngược đời gì xảy ra). "
+    "CẤM viết tiêu đề cụt lủn, chung chung, sáo rỗng như 'Bạn đã bao giờ tự hỏi...', "
+    "'Con vật này không bình thường đâu...', 'Điều bất ngờ đang chờ...'.\n"
     "3. FIRST 40-CHARACTER RULE: Đặt từ khóa/hook đắt giá nhất trong 40–48 ký tự ĐẦU TIÊN "
     "để nổi bật ngay trên màn hình điện thoại.\n"
     "4. ALGORITHM & RETENTION ALIGNMENT:\n"
@@ -476,18 +480,19 @@ def _resolve_language(language: str = None) -> str:
 
 def suggest_titles(video_probe: dict, filename: str, tags=None,
                    description: str = "", video_frames=None, trends=None,
-                   language: str = None) -> list:
+                   language: str = None, video_audio: bytes = None) -> list:
     """Trả về danh sách tiêu đề gợi ý cho video."""
     titles, _ = suggest_titles_with_status(
         video_probe, filename, tags, description, video_frames, trends,
-        language=language,
+        language=language, video_audio=video_audio,
     )
     return titles
 
 
 def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
                                description: str = "", video_frames=None,
-                               trends=None, language: str = None) -> tuple:
+                               trends=None, language: str = None,
+                               video_audio: bytes = None) -> tuple:
     """Gợi ý tiêu đề và cho biết AI bên ngoài có tạo được kết quả hay không."""
     kind = video_probe.get("kind", "long")
     lang = _resolve_language(language)
@@ -500,7 +505,8 @@ def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
         try:
             titles = _call_api_provider(provider, api_key, video_probe,
                                         filename, tags, description,
-                                        video_frames, trends, language=lang)
+                                        video_frames, trends, language=lang,
+                                        video_audio=video_audio)
             if titles:
                 return [clean_title(title) for title in titles[:5]], True
         except Exception as exc:  # noqa: BLE001
@@ -511,21 +517,23 @@ def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
 
 def generate_title(video_probe: dict, filename: str, tags=None,
                    description: str = "", video_frames=None,
-                   trends=None, language: str = None) -> str:
+                   trends=None, language: str = None,
+                   video_audio: bytes = None) -> str:
     """Sinh MỘT tiêu đề hấp dẫn (có hashtag) tối đa 100 ký tự.
 
     Dùng cho batch upload: mỗi video được gợi ý 1 tiêu đề nhanh.
     """
     title, _ = generate_title_with_status(
         video_probe, filename, tags, description, video_frames, trends,
-        language=language,
+        language=language, video_audio=video_audio,
     )
     return title
 
 
 def generate_title_with_status(video_probe: dict, filename: str, tags=None,
                                description: str = "", video_frames=None,
-                               trends=None, language: str = None) -> tuple:
+                               trends=None, language: str = None,
+                               video_audio: bytes = None) -> tuple:
     """Sinh tiêu đề và cho biết AI bên ngoài có tạo được kết quả hay không."""
     kind = video_probe.get("kind", "long")
     lang = _resolve_language(language)
@@ -538,7 +546,8 @@ def generate_title_with_status(video_probe: dict, filename: str, tags=None,
         try:
             title = _call_api_single(provider, api_key, video_probe,
                                      filename, tags, description,
-                                     video_frames, trends, language=lang)
+                                     video_frames, trends, language=lang,
+                                     video_audio=video_audio)
             if title:
                 return clean_title(title), True
         except Exception as exc:  # noqa: BLE001
@@ -677,7 +686,8 @@ def _heuristic_single(filename, kind, probe, tags, description, language: str = 
 # Providers qua REST (không cần thêm thư viện)
 # ---------------------------------------------------------------------------
 def _call_api_provider(provider, api_key, probe, filename, tags, description,
-                       video_frames=None, trends=None, language: str = None) -> list:
+                       video_frames=None, trends=None, language: str = None,
+                       video_audio: bytes = None) -> list:
     kind = probe.get("kind", "long")
     duration = probe.get("duration", 0) or 0
     aspect = probe.get("aspect", "?")
@@ -688,7 +698,7 @@ def _call_api_provider(provider, api_key, probe, filename, tags, description,
 
     system = (
         "Bạn là chuyên gia chiến lược tiêu đề YouTube đẳng cấp Top 0.0001% thế giới. "
-        f"{_video_grounding_instruction(video_frames)} "
+        f"{_video_grounding_instruction(video_frames, video_audio)} "
         "Luôn trả về ĐÚNG định dạng JSON: {\"titles\": [\"...\", \"...\", ...]}. "
         "Chỉ trả về JSON, không thêm gì khác."
     )
@@ -696,19 +706,19 @@ def _call_api_provider(provider, api_key, probe, filename, tags, description,
     clean_tags = ", ".join(_strip_metrics(tag) for tag in (tags or []))
     clean_description = _strip_metrics(description or "")
     user = (
-        f"Áp dụng tư duy Top 0.0001% Strategist (Curiosity Gap + Cảm xúc mạnh + "
-        f"40 ký tự đầu quyết định CTR + Ngôn ngữ bản xứ {lang_label}, KHÔNG dịch máy, "
-        f"CẤM cụm từ rác như 'Xem đến cuối', 'Viral', 'Bạn sẽ bất ngờ', 'Facebook').\n"
-        f"Viết 5 tiêu đề {lang_label} theo 5 góc khác nhau "
-        f"(Curiosity Gap, Contrarian/Warning, Transformation, Emotional Mirror, Micro-Story), "
-        f"mỗi tiêu đề TỐI ĐA 100 ký tự và kèm 2-3 hashtag bản địa ở cuối.\n"
+        f"Áp dụng tư duy Top 0.0001% Strategist (Nghe kỹ lời thoại + xem khung hình để nắm "
+        f"đúng cốt truyện/nghịch lý/twist thật sự + 40 ký tự đầu quyết định CTR + Ngôn ngữ bản xứ {lang_label}, "
+        f"KHÔNG dịch máy, CẤM tiêu đề mơ hồ cụt lủn như 'Bạn đã bao giờ tự hỏi...', 'Xem đến cuối', 'Viral', 'Facebook').\n"
+        f"Viết 5 tiêu đề {lang_label} sắc sảo theo 5 góc khác nhau "
+        f"(Curiosity Gap cụ thể, Contrarian/Cảnh báo, Lợi ích/Biến đổi, Đồng cảm tâm lý, Micro-Story), "
+        f"mỗi tiêu đề TỐI ĐA 100 ký tự và kèm 2-3 hashtag đúng thể loại ở cuối.\n"
         f"Định dạng: {'Short dọc' if kind == 'short' else 'Long ngang'} | "
         f"Thời lượng: {duration:.0f}s, tỉ lệ {aspect}\n"
         f"Tags: {clean_tags}\nMô tả: {clean_description[:200]}\n"
         f"Tên file (chỉ tham khảo phụ): {subject}\n{short_note}"
     )
     user = _add_trend_context(user, trends)
-    return _call_provider_text(provider, api_key, system, user, video_frames)
+    return _call_provider_text(provider, api_key, system, user, video_frames, video_audio=video_audio)
 
 
 # ---------------------------------------------------------------------------
@@ -733,7 +743,7 @@ _CURIOSITY_RE = re.compile(
 
 
 def _cache_key(provider, model, language, kind, subject, tags, description,
-               prompt, video_frames=None) -> str:
+               prompt, video_frames=None, video_audio: bytes = None) -> str:
     h = hashlib.blake2b(digest_size=20)
     parts = [
         str(provider or ""),
@@ -752,6 +762,9 @@ def _cache_key(provider, model, language, kind, subject, tags, description,
         h.update(f"frames:{len(video_frames)}:".encode("ascii"))
         for fr in video_frames:
             h.update(hashlib.blake2b(fr, digest_size=8).digest())
+    if video_audio:
+        h.update(b"audio:")
+        h.update(hashlib.blake2b(video_audio, digest_size=8).digest())
     return h.hexdigest()
 
 
@@ -835,8 +848,9 @@ def rank_titles(titles: list, kind: str = "short") -> list:
 
 
 def _call_api_single(provider, api_key, probe, filename, tags, description,
-                     video_frames=None, trends=None, language: str = None) -> str:
-    """Gọi provider để lấy MỘT tiêu đề duy nhất (có cache + chấm điểm chọn tốt nhất)."""
+                     video_frames=None, trends=None, language: str = None,
+                     video_audio: bytes = None) -> str:
+    """Gọi provider để lấy MỘT tiêu đề duy nhất (có cache + audio/vision + chấm điểm)."""
     kind = probe.get("kind", "long")
     cfg = read_ai_config()
     prompt = (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
@@ -845,7 +859,8 @@ def _call_api_single(provider, api_key, probe, filename, tags, description,
     model = (cfg.get("model") or "").strip() or meta.get("model", "")
 
     key = _cache_key(
-        provider, model, lang, kind, filename, tags, description, prompt, video_frames
+        provider, model, lang, kind, filename, tags, description, prompt,
+        video_frames, video_audio=video_audio,
     )
     cached = _cache_get(key)
     if cached:
@@ -853,13 +868,15 @@ def _call_api_single(provider, api_key, probe, filename, tags, description,
 
     system = (
         "Bạn là chuyên gia chiến lược tiêu đề YouTube đẳng cấp Top 0.0001% thế giới. "
-        f"{_video_grounding_instruction(video_frames)} "
+        f"{_video_grounding_instruction(video_frames, video_audio)} "
         "Luôn trả về ĐÚNG định dạng JSON: {\"titles\": [\"<tiêu đề>\"]}. "
         "Chỉ 1 tiêu đề chiến thắng, không thêm gì khác."
     )
     user = _fill_prompt(prompt, probe, filename, tags, description, lang)
     user = _add_trend_context(user, trends)
-    titles = _call_provider_text(provider, api_key, system, user, video_frames)
+    titles = _call_provider_text(
+        provider, api_key, system, user, video_frames, video_audio=video_audio
+    )
     if not titles:
         return ""
     best = rank_titles(titles, kind=kind)[0]
@@ -867,7 +884,17 @@ def _call_api_single(provider, api_key, probe, filename, tags, description,
     return best
 
 
-def _video_grounding_instruction(video_frames) -> str:
+def _video_grounding_instruction(video_frames, video_audio: bytes = None) -> str:
+    if video_audio and video_frames:
+        return (
+            "HÃY NGHE KỸ ÂM THANH LỜI THOẠI và xem khung hình video đính kèm để nắm chính xác "
+            "cốt truyện, sự thật, nhân vật và cú twist; KHÔNG đoán mò từ tên file và KHÔNG bịa chi tiết."
+        )
+    if video_audio:
+        return (
+            "HÃY NGHE KỸ ÂM THANH LỜI THOẠI đính kèm để nắm chính xác nội dung, câu chuyện và điểm đắt giá "
+            "của video; KHÔNG bịa chi tiết không có thật."
+        )
     if video_frames:
         return (
             "Ưu tiên nội dung nhìn thấy trong khung hình và thông tin video; "
@@ -892,7 +919,8 @@ def _add_trend_context(user: str, trends) -> str:
 
 
 def _call_provider_text(provider, api_key, system, user,
-                        video_frames=None, model_override: str = None) -> list:
+                        video_frames=None, model_override: str = None,
+                        video_audio: bytes = None) -> list:
     meta = dict(_provider_meta(provider))
     cfg = read_ai_config()
     chosen_model = (model_override or "").strip() or (
@@ -902,7 +930,7 @@ def _call_provider_text(provider, api_key, system, user,
         meta["model"] = chosen_model
     kind = meta.get("kind")
     if kind == "gemini":
-        return _gemini(meta, api_key, system, user, video_frames)
+        return _gemini(meta, api_key, system, user, video_frames, video_audio=video_audio)
     if kind == "openai":
         return _openai_compatible(meta, api_key, system, user)
     return []
@@ -1052,11 +1080,19 @@ def suggest_discoverability_keywords(language: str = None, kind: str = "short",
     }
 
 
-def _gemini(meta, api_key, system, user, video_frames=None) -> list:
-    model = meta.get("model", "gemini-3.5-flash-lite")
+def _gemini(meta, api_key, system, user, video_frames=None,
+            video_audio: bytes = None) -> list:
+    model = meta.get("model", "gemini-2.5-flash")
     url = ("https://generativelanguage.googleapis.com/v1beta/models/"
            f"{model}:generateContent?key=" + api_key)
     parts = [{"text": user}]
+    if video_audio:
+        parts.append({
+            "inline_data": {
+                "mime_type": "audio/mp3",
+                "data": base64.b64encode(video_audio).decode("ascii"),
+            }
+        })
     for frame in video_frames or []:
         parts.append({
             "inline_data": {

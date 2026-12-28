@@ -4,7 +4,10 @@
 <div class="card">
   <div class="section-title">
     <span>🎬 Video của kênh {% if videos %}<span class="badge badge-done" style="margin-left:6px;">{{ videos|length }} video</span>{% endif %}</span>
-    <a class="btn btn-outline btn-sm" href="{{ url_for('index') }}">← Trang chủ</a>
+    <span style="display:inline-flex;gap:8px;margin-left:auto;">
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('channel_videos_page', refresh=1) }}" title="Tải lại danh sách mới nhất từ YouTube">🔄 Làm mới</a>
+      <a class="btn btn-outline btn-sm" href="{{ url_for('index') }}">← Trang chủ</a>
+    </span>
   </div>
   <p class="muted small">
     Hiển thị <strong>đầy đủ toàn bộ video</strong> đã tải lên kênh (công khai, không công khai,

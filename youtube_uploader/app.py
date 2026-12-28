@@ -2,15 +2,18 @@
 import gzip
 import os
 import json
+import shutil
 import signal
+import subprocess
 import tempfile
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from flask import (Flask, flash, jsonify, redirect, render_template, request,
-                   send_from_directory, url_for)
+from flask import (Flask, Response, flash, jsonify, redirect, render_template,
+                   request, send_from_directory, stream_with_context, url_for)
 from werkzeug.utils import secure_filename
 
 import config
@@ -448,6 +451,7 @@ def upload():
 
 def _handle_upload_form():
     files = [f for f in request.files.getlist("video") if f and f.filename]
+    local_paths = [p.strip() for p in request.form.getlist("local_paths") if p and p.strip()]
     upload_id = (request.form.get("upload_id", "") or "").strip()
     is_ajax = bool(upload_id)
 
@@ -457,7 +461,7 @@ def _handle_upload_form():
         flash(msg, "error")
         return redirect(url_for("upload"))
 
-    if not files:
+    if not files and not local_paths:
         return ajax_error("Bạn chưa chọn tệp video.")
 
     for f in files:
@@ -466,6 +470,12 @@ def _handle_upload_form():
                 f"Định dạng không hỗ trợ: {f.filename}. "
                 "Dùng mp4, mov, avi, mkv, webm, flv, wmv."
             )
+
+    for lp in local_paths:
+        if not os.path.isfile(lp):
+            return ajax_error(f"Không tìm thấy tệp trên máy: {lp}")
+        if not allowed_file(os.path.basename(lp)):
+            return ajax_error(f"Định dạng không hỗ trợ: {os.path.basename(lp)}")
 
     schedule_mode = request.form.get("schedule_mode", "now")
     description = request.form.get("description", "").strip()
@@ -481,7 +491,7 @@ def _handle_upload_form():
             "Hãy chọn Riêng tư rồi thử lại."
         )
 
-    total = len(files)
+    total = len(local_paths) if local_paths else len(files)
     settings = app_settings.read_settings()
     upload_filter = request.form.get(
         "upload_filter", settings.get("upload_filter", "all")
@@ -489,7 +499,7 @@ def _handle_upload_form():
     if upload_filter not in app_settings.VALID_FILTERS:
         return ajax_error("Vui lòng chọn loại video hợp lệ.")
 
-    # Tùy chọn xóa file tạm cho lần đăng này (checkbox trên trang Upload).
+    # Tùy chọn xóa file cho lần đăng này (checkbox trên trang Upload).
     # Nếu form cũ không gửi trường này thì lấy theo cấu hình ở trang Thiết lập.
     if "delete_after_upload" in request.form:
         delete_after = request.form.get("delete_after_upload") in (
@@ -498,56 +508,95 @@ def _handle_upload_form():
     else:
         delete_after = bool(settings.get("delete_after_upload", False))
 
-    # Lưu tất cả video xuống đĩa rồi đưa vào hàng đợi xử lý nền. Nhờ vậy
-    # request trả về rất nhanh, đăng được 100-200 video một lúc.
     items = []
-    for i, file in enumerate(files):
-        filename = secure_filename(file.filename)
-        if not filename:
-            ext = os.path.splitext(file.filename)[1].lower()
-            filename = f"video_{i}{ext}"
-        title = (titles[i] if i < len(titles) else "").strip()
-        if not title:
-            title = os.path.splitext(filename)[0][:100]
-        title = ai_engine.clean_title(title)
+    if local_paths:
+        # Chế độ thư mục gốc trên máy: zero-copy, upload thẳng từ file thật & xóa được file gốc!
+        for i, real_path in enumerate(local_paths):
+            orig_name = os.path.basename(real_path)
+            title = (titles[i] if i < len(titles) else "").strip()
+            if not title:
+                title = os.path.splitext(orig_name)[0][:100]
+            title = ai_engine.clean_title(title)
 
-        save_dir = tempfile.mkdtemp(dir=config.UPLOAD_DIR)
-        saved_path = os.path.join(save_dir, filename)
-        file.save(saved_path)
+            schedule_dt = (schedules[i] if i < len(schedules) else "").strip()
+            meta = {
+                "title": title,
+                "description": description,
+                "tags": tags,
+                "privacy": privacy,
+                "delete_after": delete_after,
+            }
+            item = {
+                "filename": orig_name,
+                "title": title,
+                "path": os.path.abspath(real_path),
+                "is_local_original": True,
+                "schedule": None,
+                "meta": meta,
+                "status": "pending",
+                "pct": 0,
+                "error": None,
+                "url": None,
+            }
+            if schedule_mode in ("yt", "local"):
+                try:
+                    if not schedule_dt:
+                        raise ValueError("Thiếu ngày giờ đăng cho video này.")
+                    if schedule_mode == "yt":
+                        item["schedule"] = _to_rfc3339(schedule_dt, timezone)
+                    else:
+                        item["schedule"] = _local_to_iso(schedule_dt, timezone)
+                except Exception as e:  # noqa: BLE001
+                    item["status"] = "error"
+                    item["error"] = str(e)
+            items.append(item)
+    else:
+        # Lưu tất cả video chọn qua trình duyệt xuống thư mục tạm rồi đưa vào hàng đợi nền.
+        for i, file in enumerate(files):
+            filename = secure_filename(file.filename)
+            if not filename:
+                ext = os.path.splitext(file.filename)[1].lower()
+                filename = f"video_{i}{ext}"
+            title = (titles[i] if i < len(titles) else "").strip()
+            if not title:
+                title = os.path.splitext(filename)[0][:100]
+            title = ai_engine.clean_title(title)
 
-        schedule_dt = (schedules[i] if i < len(schedules) else "").strip()
-        meta = {
-            "title": title,
-            "description": description,
-            "tags": tags,
-            "privacy": privacy,
-            "delete_after": delete_after,
-        }
-        item = {
-            "filename": file.filename,
-            "title": title,
-            "path": saved_path,
-            "schedule": None,
-            "meta": meta,
-            "status": "pending",
-            "pct": 0,
-            "error": None,
-            "url": None,
-        }
-        if schedule_mode in ("yt", "local"):
-            try:
-                if not schedule_dt:
-                    raise ValueError("Thiếu ngày giờ đăng cho video này.")
-                if schedule_mode == "yt":
-                    item["schedule"] = _to_rfc3339(schedule_dt, timezone)
-                else:
-                    item["schedule"] = _local_to_iso(schedule_dt, timezone)
-            except Exception as e:  # noqa: BLE001
-                # Lịch không hợp lệ -> không đăng. Giữ lại file để người dùng
-                # có thể sửa lịch và thử lại (chỉ xóa khi đăng thành công).
-                item["status"] = "error"
-                item["error"] = str(e)
-        items.append(item)
+            save_dir = tempfile.mkdtemp(dir=config.UPLOAD_DIR)
+            saved_path = os.path.join(save_dir, filename)
+            file.save(saved_path)
+
+            schedule_dt = (schedules[i] if i < len(schedules) else "").strip()
+            meta = {
+                "title": title,
+                "description": description,
+                "tags": tags,
+                "privacy": privacy,
+                "delete_after": delete_after,
+            }
+            item = {
+                "filename": file.filename,
+                "title": title,
+                "path": saved_path,
+                "schedule": None,
+                "meta": meta,
+                "status": "pending",
+                "pct": 0,
+                "error": None,
+                "url": None,
+            }
+            if schedule_mode in ("yt", "local"):
+                try:
+                    if not schedule_dt:
+                        raise ValueError("Thiếu ngày giờ đăng cho video này.")
+                    if schedule_mode == "yt":
+                        item["schedule"] = _to_rfc3339(schedule_dt, timezone)
+                    else:
+                        item["schedule"] = _local_to_iso(schedule_dt, timezone)
+                except Exception as e:  # noqa: BLE001
+                    item["status"] = "error"
+                    item["error"] = str(e)
+            items.append(item)
 
     options = {
         "filter": upload_filter,
@@ -580,6 +629,34 @@ def upload_progress(batch_id: str):
     return jsonify(data)
 
 
+@app.route("/api/upload-stream/<batch_id>")
+def upload_progress_stream(batch_id: str):
+    """Server-Sent Events (SSE) đẩy tiến trình upload & xóa file realtime siêu mượt."""
+    def event_stream():
+        last_payload = None
+        for _ in range(3600):
+            data = upload_manager.batch_progress(batch_id)
+            if not data:
+                yield "event: notfound\ndata: {}\n\n"
+                return
+            encoded = json.dumps(data, ensure_ascii=False)
+            if encoded != last_payload:
+                yield f"data: {encoded}\n\n"
+                last_payload = encoded
+            if data.get("done"):
+                return
+            time.sleep(0.25)
+
+    return Response(
+        stream_with_context(event_stream()),
+        mimetype="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 @app.route("/progress")
 def progress_list():
     """Danh sách các phiên upload gần đây."""
@@ -602,8 +679,11 @@ def channel_videos_page():
     if not yt_upload.is_authenticated():
         flash("Vui lòng kết nối YouTube trước.", "error")
         return redirect(url_for("index"))
+    force_refresh = request.args.get("refresh") in ("1", "true", "yes")
     try:
-        videos = yt_upload.list_channel_videos(limit=None, include_private=True)
+        videos = yt_upload.list_channel_videos(
+            limit=None, include_private=True, force_refresh=force_refresh
+        )
         error = None
     except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
         videos, error = [], str(exc)
@@ -721,13 +801,18 @@ def analyze():
         ai_status = ai_engine.ai_config_status()
         trends, trend_error = _title_trends(ai_status)
         frames = []
+        audio = b""
         if ai_status.get("provider") == "gemini" and ai_status.get("has_key"):
             frames = media_probe.extract_video_frames(
                 tmp_path, probe.get("duration"), max_frames=5
             )
+            audio = media_probe.extract_video_audio(
+                tmp_path, probe.get("duration")
+            )
         titles, ai_generated = ai_engine.suggest_titles_with_status(
             probe, filename, tags, effective_desc,
             video_frames=frames, trends=trends, language=language,
+            video_audio=audio,
         )
     except Exception as e:  # noqa: BLE001
         return jsonify({"error": str(e)}), 500
@@ -790,8 +875,12 @@ def analyze_batch():
         try:
             probe = media_probe.probe_video(tmp_path)
             frames = []
+            audio = b""
             if ai_status.get("provider") == "gemini" and ai_status.get("has_key"):
                 frames = media_probe.extract_video_frames(
+                    tmp_path, probe.get("duration")
+                )
+                audio = media_probe.extract_video_audio(
                     tmp_path, probe.get("duration")
                 )
             embedded = (probe.get("embedded_meta") or "").strip()
@@ -803,11 +892,13 @@ def analyze_batch():
             title, ai_generated = ai_engine.generate_title_with_status(
                 probe, fname, tags, effective_desc,
                 video_frames=frames, trends=trends, language=language,
+                video_audio=audio,
             )
             entry.update({
                 "title": title,
                 "title_score": ai_engine.score_title(title, kind=probe.get("kind") or "short"),
                 "visual_analysis": ai_generated and bool(frames),
+                "audio_analysis": ai_generated and bool(audio),
                 "kind": probe.get("kind"),
                 "format_label": ("📱 Short" if probe.get("kind") == "short"
                                  else ("🎬 Long" if probe.get("kind") == "long" else "—")),
@@ -851,6 +942,203 @@ def analyze_batch():
         "suggested_tags": discover["tags"],
         "suggested_hashtags": discover["hashtags"],
         "ai": ai_status,
+        "trend_count": len(trends),
+        "trend_error": trend_error,
+    })
+
+
+@app.route("/api/local-folder/pick", methods=["POST"])
+def api_local_folder_pick():
+    """Mở hộp thoại chọn thư mục gốc của hệ điều hành (zenity / osascript)."""
+    folder = ""
+    try:
+        if shutil.which("zenity"):
+            proc = subprocess.run(
+                ["zenity", "--file-selection", "--directory",
+                 "--title=Chọn thư mục chứa video YouTube"],
+                capture_output=True, text=True, timeout=120, check=False,
+            )
+            if proc.returncode == 0:
+                folder = proc.stdout.strip()
+        elif shutil.which("kdialog"):
+            proc = subprocess.run(
+                ["kdialog", "--getexistingdirectory", os.path.expanduser("~")],
+                capture_output=True, text=True, timeout=120, check=False,
+            )
+            if proc.returncode == 0:
+                folder = proc.stdout.strip()
+        elif shutil.which("osascript"):
+            proc = subprocess.run(
+                ["osascript", "-e", 'POSIX path of (choose folder with prompt "Chọn thư mục chứa video")'],
+                capture_output=True, text=True, timeout=120, check=False,
+            )
+            if proc.returncode == 0:
+                folder = proc.stdout.strip()
+        else:
+            return jsonify({
+                "ok": False,
+                "error": "Không tìm thấy hộp thoại chọn thư mục hệ thống. Hãy dán đường dẫn thư mục vào ô bên cạnh.",
+            }), 400
+    except subprocess.TimeoutExpired:
+        return jsonify({"ok": False, "error": "Hết thời gian chọn thư mục."}), 408
+    if not folder:
+        return jsonify({"ok": False, "cancelled": True})
+    return jsonify({"ok": True, "folder": folder})
+
+
+@app.route("/api/local-folder/scan", methods=["POST"])
+def api_local_folder_scan():
+    """Quét trực tiếp các video trong thư mục trên máy (zero-copy, siêu nhanh)."""
+    payload = request.get_json(silent=True) or request.form
+    folder = os.path.expanduser((payload.get("folder") or "").strip())
+    if not folder or not os.path.isdir(folder):
+        return jsonify({"ok": False, "error": "Đường dẫn thư mục không tồn tại."}), 400
+
+    video_paths = []
+    for entry in sorted(os.scandir(folder), key=lambda e: e.name.lower()):
+        if entry.is_file() and allowed_file(entry.name):
+            video_paths.append(os.path.abspath(entry.path))
+
+    if not video_paths:
+        return jsonify({"ok": False, "error": "Không tìm thấy tệp video nào trong thư mục này."}), 400
+
+    def _probe_one(p):
+        probe = media_probe.probe_video(p)
+        return {
+            "path": p,
+            "filename": os.path.basename(p),
+            "kind": probe.get("kind"),
+            "format_label": ("📱 Short" if probe.get("kind") == "short"
+                             else ("🎬 Long" if probe.get("kind") == "long" else "—")),
+            "duration_text": probe.get("duration_text"),
+            "aspect": probe.get("aspect"),
+            "width": probe.get("width"),
+            "height": probe.get("height"),
+        }
+
+    with ThreadPoolExecutor(max_workers=min(8, len(video_paths))) as pool:
+        items = list(pool.map(_probe_one, video_paths))
+
+    return jsonify({"ok": True, "folder": os.path.abspath(folder), "files": items})
+
+
+@app.route("/api/local-folder/analyze", methods=["POST"])
+def api_local_folder_analyze():
+    """Tạo tiêu đề AI song song (nghe âm thanh + xem khung hình) trực tiếp trên file gốc."""
+    payload = request.get_json(silent=True) or {}
+    paths = [p for p in (payload.get("paths") or []) if isinstance(p, str) and os.path.isfile(p)]
+    if not paths:
+        return jsonify({"ok": False, "error": "Không có file hợp lệ để tạo tiêu đề."}), 400
+
+    tags = parse_tags(payload.get("tags") or "")
+    description = (payload.get("description") or "").strip()
+    language = (payload.get("language") or "").strip() or None
+    ai_status = ai_engine.ai_config_status()
+    trends, trend_error = _title_trends(ai_status)
+
+    def _run_one(p):
+        fname = os.path.basename(p)
+        entry = {"path": p, "filename": fname}
+        try:
+            probe = media_probe.probe_video(p)
+            frames = []
+            audio = b""
+            if ai_status.get("provider") == "gemini" and ai_status.get("has_key"):
+                frames = media_probe.extract_video_frames(p, probe.get("duration"))
+                audio = media_probe.extract_video_audio(p, probe.get("duration"))
+            embedded = (probe.get("embedded_meta") or "").strip()
+            effective_desc = (
+                f"{description} | {embedded}".strip(" |")
+                if (description and embedded)
+                else (description or embedded)
+            )
+            title, ai_generated = ai_engine.generate_title_with_status(
+                probe, fname, tags, effective_desc,
+                video_frames=frames, trends=trends, language=language,
+                video_audio=audio,
+            )
+            entry.update({
+                "title": title,
+                "title_score": ai_engine.score_title(title, kind=probe.get("kind") or "short"),
+                "visual_analysis": ai_generated and bool(frames),
+                "audio_analysis": ai_generated and bool(audio),
+                "kind": probe.get("kind"),
+                "format_label": ("📱 Short" if probe.get("kind") == "short"
+                                 else ("🎬 Long" if probe.get("kind") == "long" else "—")),
+                "duration_text": probe.get("duration_text"),
+                "aspect": probe.get("aspect"),
+                "width": probe.get("width"),
+                "height": probe.get("height"),
+            })
+            warning = _title_generation_warning(ai_status, ai_generated, frames)
+            if warning:
+                entry["warning"] = warning
+        except Exception as exc:  # noqa: BLE001
+            entry["error"] = str(exc)
+        return entry
+
+    workers = min(8, len(paths))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(_run_one, paths))
+
+    generated_titles = [r.get("title", "") for r in results if r.get("title")]
+    dominant_kind = "short" if sum(1 for r in results if r.get("kind") == "short") >= len(results) / 2 else "long"
+    discover = ai_engine.suggest_discoverability_keywords(
+        language=language, kind=dominant_kind, titles=generated_titles
+    )
+    return jsonify({
+        "ok": True,
+        "results": results,
+        "workers_used": workers,
+        "suggested_tags": discover["tags"],
+        "suggested_hashtags": discover["hashtags"],
+        "ai": ai_status,
+        "trend_count": len(trends),
+        "trend_error": trend_error,
+    })
+
+
+@app.route("/api/local-folder/analyze-one", methods=["POST"])
+def api_local_folder_analyze_one():
+    """Gợi ý 5 góc tiêu đề viral (nghe âm thanh + xem 5 khung hình) cho 1 file gốc trên máy."""
+    payload = request.get_json(silent=True) or {}
+    path = (payload.get("path") or "").strip()
+    if not path or not os.path.isfile(path):
+        return jsonify({"ok": False, "error": "Không tìm thấy file trên máy."}), 400
+    tags = parse_tags(payload.get("tags") or "")
+    description = (payload.get("description") or "").strip()
+    language = (payload.get("language") or "").strip() or None
+    ai_status = ai_engine.ai_config_status()
+    trends, trend_error = _title_trends(ai_status)
+    probe = media_probe.probe_video(path)
+    frames = []
+    audio = b""
+    if ai_status.get("provider") == "gemini" and ai_status.get("has_key"):
+        frames = media_probe.extract_video_frames(path, probe.get("duration"), max_frames=5)
+        audio = media_probe.extract_video_audio(path, probe.get("duration"))
+    embedded = (probe.get("embedded_meta") or "").strip()
+    effective_desc = (
+        f"{description} | {embedded}".strip(" |")
+        if (description and embedded)
+        else (description or embedded)
+    )
+    titles, ai_generated = ai_engine.suggest_titles_with_status(
+        probe, os.path.basename(path), tags, effective_desc,
+        video_frames=frames, trends=trends, language=language,
+        video_audio=audio,
+    )
+    kind = probe.get("kind") or "short"
+    return jsonify({
+        "ok": True,
+        "filename": os.path.basename(path),
+        "probe": probe,
+        "titles": titles,
+        "scored_titles": [
+            {"title": t, "score": ai_engine.score_title(t, kind=kind)}
+            for t in (titles or [])
+        ],
+        "visual_analysis": ai_generated and bool(frames),
+        "audio_analysis": ai_generated and bool(audio),
         "trend_count": len(trends),
         "trend_error": trend_error,
     })
@@ -1019,8 +1307,20 @@ if __name__ == "__main__":
     upload_manager.init()
     scheduler.start()
     print("=" * 60)
-    print("  App Upload & Lập lịch YouTube")
+    print("  KINO STUDIO — YouTube Uploader & AI Title Studio")
     print(f"  Mở trình duyệt: http://{config.APP_HOST}:{config.APP_PORT}")
     print("=" * 60)
-    app.run(host=config.APP_HOST, port=config.APP_PORT, debug=True,
-            threaded=True, use_reloader=False)
+    try:
+        from waitress import serve
+        print("  Engine: Waitress Production WSGI (16 threads)")
+        serve(
+            app,
+            host=config.APP_HOST,
+            port=config.APP_PORT,
+            threads=16,
+            channel_timeout=600,
+            max_request_body_size=10 * 1024 * 1024 * 1024,
+        )
+    except ImportError:
+        app.run(host=config.APP_HOST, port=config.APP_PORT, debug=False,
+                threaded=True, use_reloader=False)
