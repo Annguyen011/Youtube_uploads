@@ -337,7 +337,14 @@ def _build_flow():
     flow = InstalledAppFlow.from_client_secrets_file(
         config.CLIENT_SECRETS_FILE, config.SCOPES
     )
-    flow.redirect_uri = "http://localhost:5000/oauth2callback"
+    custom_redirect = os.environ.get("OAUTH_REDIRECT_URI", "").strip()
+    if custom_redirect:
+        flow.redirect_uri = custom_redirect
+    elif request.host and not request.host.startswith(("localhost", "127.0.0.1")):
+        proto = request.headers.get("X-Forwarded-Proto", request.scheme or "https")
+        flow.redirect_uri = f"{proto}://{request.host}/oauth2callback"
+    else:
+        flow.redirect_uri = "http://localhost:5000/oauth2callback"
     return flow
 
 
@@ -1316,21 +1323,23 @@ def _local_to_iso(dt_str: str, tz_name: str = None) -> str:
 if __name__ == "__main__":
     upload_manager.init()
     scheduler.start()
+    host = os.environ.get("APP_HOST") or ("0.0.0.0" if os.environ.get("PORT") else config.APP_HOST)
+    port = int(os.environ.get("PORT") or config.APP_PORT)
     print("=" * 60)
     print("  KINO STUDIO — YouTube Uploader & AI Title Studio")
-    print(f"  Mở trình duyệt: http://{config.APP_HOST}:{config.APP_PORT}")
+    print(f"  Mở trình duyệt: http://{host}:{port}")
     print("=" * 60)
     try:
         from waitress import serve
         print("  Engine: Waitress Production WSGI (16 threads)")
         serve(
             app,
-            host=config.APP_HOST,
-            port=config.APP_PORT,
+            host=host,
+            port=port,
             threads=16,
             channel_timeout=600,
             max_request_body_size=10 * 1024 * 1024 * 1024,
         )
     except ImportError:
-        app.run(host=config.APP_HOST, port=config.APP_PORT, debug=False,
+        app.run(host=host, port=port, debug=False,
                 threaded=True, use_reloader=False)

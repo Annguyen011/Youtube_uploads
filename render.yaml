@@ -1,0 +1,8 @@
+services:
+  - type: web
+    name: kino-studio-youtube-uploader
+    runtime: docker
+    plan: free
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true

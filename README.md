@@ -1,5 +1,16 @@
 # KINO STUDIO — YouTube Uploader & AI Title Studio
 
+<p align="left">
+  <a href="http://localhost:5000"><img src="https://img.shields.io/badge/▶_Mở_Web_Local-localhost:5000-D92D20?style=for-the-badge" alt="Mở Web Local"></a>
+  <a href="https://render.com/deploy?repo=https://github.com/Annguyen011/Youtube_uploads"><img src="https://img.shields.io/badge/☁_Deploy_Web_Online_Miễn_Phí-Render-18181B?style=for-the-badge" alt="Deploy to Render"></a>
+  <a href="https://codespaces.new/Annguyen011/Youtube_uploads"><img src="https://img.shields.io/badge/⚡_Chạy_Ngay_Trên_Trình_Duyệt-GitHub_Codespaces-16A34A?style=for-the-badge" alt="Open in GitHub Codespaces"></a>
+</p>
+
+> **Mở nhanh Web App**:
+> - **Đã chạy `./start.sh` trên máy**: Bấm thẳng **[http://localhost:5000](http://localhost:5000)** *(khuyên dùng — có đủ chế độ chọn thư mục gốc, xóa thẳng file video gốc & nhanh gấp 10×)*.
+> - **Muốn có link web online mở mọi nơi**: Bấm nút **Deploy Web Online Miễn Phí (Render)** ở trên (đã cấu hình sẵn `Dockerfile` + `render.yaml` kèm `ffmpeg` & Waitress), sau khi deploy xong nhớ thêm Redirect URI `https://<ten-app>.onrender.com/oauth2callback` vào Google Cloud Console.
+> - **Chạy ngay trên trình duyệt không cần cài gì**: Bấm **Open in GitHub Codespaces** → chạy `./run.sh` trong terminal là mở web ngay.
+
 ![KINO STUDIO — Giao diện Sáng (Warm Paper) & Tối (Obsidian Edit Suite)](docs/images/kino-studio-banner.jpg)
 
 Ứng dụng web chạy **local trên máy cá nhân** giúp đăng hàng loạt video **YouTube Shorts / Long**, lọc chỉ giữ Short, tạo **tiêu đề viral đa ngôn ngữ bằng API AI miễn phí**, quản lý & xóa video trực tiếp trên kênh và chuyển đổi nhiều tài khoản YouTube chỉ bằng **1 click**.
