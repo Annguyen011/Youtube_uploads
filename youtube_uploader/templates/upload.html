@@ -78,7 +78,7 @@
       </div>
       <div class="form-group" style="margin-top:10px;">
         <label for="title-language">Ngôn ngữ tạo tiêu đề AI</label>
-        <select id="title-language">
+        <select id="title-language" name="ai_language">
           {% for code, lang in languages.items() %}
           <option value="{{ code }}" {{ 'selected' if code == default_language }}>{{ lang.label }} ({{ lang.native }})</option>
           {% endfor %}
@@ -120,6 +120,16 @@
       </div>
     </div>
 
+    <div id="select-all-bar" style="display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);">
+      <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:13.5px;margin:0;">
+        <input type="checkbox" id="select-all-upload" checked>
+        <span>Chọn tất cả video (<span id="selected-upload-count">0/0</span>)</span>
+      </label>
+      <div style="display:inline-flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" id="btn-select-all" class="btn btn-outline btn-sm">☑️ Chọn tất cả</button>
+        <button type="button" id="btn-unselect-all" class="btn btn-outline btn-sm">⬜ Bỏ chọn tất cả</button>
+      </div>
+    </div>
     <div id="video-list" class="video-list"></div>
 
     <div class="section-title"><span class="step-dot">2</span> Thông tin chung</div>
@@ -142,6 +152,14 @@
         <option value="private">Riêng tư (Private)</option>
       </select>
       <small class="muted">Danh mục: tự dùng mặc định của kênh.</small>
+    </div>
+
+    <div class="form-group">
+      <label class="radio-opt" style="max-width:520px;cursor:pointer;">
+        <input type="checkbox" id="use-ai-on-upload" name="use_ai_on_upload" value="1" {{ 'checked' if ai_status and ai_status.has_key }}>
+        <span>✨ Sử dụng AI tự tạo tiêu đề lúc đăng (cho các video chưa ghi tiêu đề tay)</span>
+      </label>
+      <small class="muted">Bỏ tích nếu bạn muốn đăng nhanh không gọi AI (dùng tiêu đề đã nhập hoặc tên file). Tiêu đề đã ghi tay luôn được giữ nguyên.</small>
     </div>
 
     <div class="form-group">
@@ -294,6 +312,12 @@
   const miniBar = document.getElementById('upload-mini-bar');
   const minBtn = document.getElementById('upload-minimize');
   const deleteAfterInput = document.getElementById('delete-after-upload');
+  const useAiOnUploadInput = document.getElementById('use-ai-on-upload');
+  const selectAllBar = document.getElementById('select-all-bar');
+  const selectAllUploadCb = document.getElementById('select-all-upload');
+  const selectedUploadCountEl = document.getElementById('selected-upload-count');
+  const btnSelectAll = document.getElementById('btn-select-all');
+  const btnUnselectAll = document.getElementById('btn-unselect-all');
   const uploadFilterInput = document.getElementById('upload-filter');
   const resetBtn = document.getElementById('reset-btn');
   const restoreNote = document.getElementById('restore-note');
@@ -534,6 +558,7 @@
       row.innerHTML = `
         ${hiddenLocalInput}
         <div class="vr-head">
+          <input type="checkbox" class="vr-select" checked title="Chọn đăng video này">
           <span class="vr-name" title="${fname}">${fname}</span>
           ${uploadedBadge}
           <span class="badge badge-format vr-format">—</span>
@@ -560,6 +585,13 @@
       videoList.appendChild(row);
       if (lf) {
         applyFormat(row, lf);
+      }
+      const rowCb = row.querySelector('.vr-select');
+      if (rowCb) {
+        rowCb.addEventListener('change', () => {
+          row.style.opacity = rowCb.checked ? '1' : '0.5';
+          updateSubmitCount();
+        });
       }
       const titleInput = row.querySelector('.vr-title');
       const count = row.querySelector('.vr-count');
@@ -679,6 +711,7 @@
     });
     const hasFiles = entries.length > 0;
     if (hasFiles && restoreNote) restoreNote.style.display = 'none';
+    if (selectAllBar) selectAllBar.style.display = hasFiles ? 'flex' : 'none';
     btnProbe.disabled = !hasFiles || isLocalMode();
     if (btnKeepShort) btnKeepShort.disabled = !hasFiles;
     if (btnRemoveUploaded) btnRemoveUploaded.disabled = !hasFiles;
@@ -686,6 +719,30 @@
     btnAutoSched.disabled = !hasFiles;
     updateSubmitCount();
     applyScheduleVisibility();
+  }
+
+  function setAllSelected(checked) {
+    Array.from(videoList.querySelectorAll('.video-row')).forEach(row => {
+      const cb = row.querySelector('.vr-select');
+      if (cb) {
+        cb.checked = checked;
+        row.style.opacity = checked ? '1' : '0.5';
+      }
+    });
+    updateSubmitCount();
+  }
+
+  if (selectAllUploadCb) {
+    selectAllUploadCb.addEventListener('change', () => setAllSelected(selectAllUploadCb.checked));
+  }
+  if (btnSelectAll) btnSelectAll.addEventListener('click', () => setAllSelected(true));
+  if (btnUnselectAll) btnUnselectAll.addEventListener('click', () => setAllSelected(false));
+
+  function getSelectedRows() {
+    return Array.from(videoList.querySelectorAll('.video-row')).filter(row => {
+      const cb = row.querySelector('.vr-select');
+      return !cb || cb.checked;
+    });
   }
 
   // Xóa video khỏi danh sách (và khỏi input file) -> sẽ KHÔNG được đăng
@@ -708,7 +765,11 @@
   }
 
   function updateSubmitCount() {
-    submitBtn.textContent = '🚀 Đăng ' + currentItemCount() + ' video';
+    const total = currentItemCount();
+    const selected = getSelectedRows().length;
+    if (selectedUploadCountEl) selectedUploadCountEl.textContent = `${selected}/${total}`;
+    if (selectAllUploadCb) selectAllUploadCb.checked = total > 0 && selected === total;
+    submitBtn.textContent = '🚀 Đăng ' + selected + ' video';
   }
 
   // Chỉ hiện/ẩn bảng giờ nhanh (giờ riêng từng video luôn hiển thị)
@@ -1115,7 +1176,14 @@
         if (r.warning) warnings.push(r.filename + ': ' + r.warning);
         if (r.visual_analysis) visualUsed = true;
         if (r.audio_analysis) audioUsed = true;
-        const titleInput = row.querySelector('.vr-title');
+        const rowCb = row.querySelector('.vr-select');
+      if (rowCb) {
+        rowCb.addEventListener('change', () => {
+          row.style.opacity = rowCb.checked ? '1' : '0.5';
+          updateSubmitCount();
+        });
+      }
+      const titleInput = row.querySelector('.vr-title');
         // Kiểm tra lại lần nữa trước khi gán để tuyệt đối không ghi đè nếu user vừa gõ tay
         if (titleInput && !titleInput.value.trim()) {
           titleInput.value = r.title || '';
@@ -1564,9 +1632,13 @@
   }
 
   function startUpload() {
-    const files = isLocalMode()
-      ? localFiles.map(lf => ({ name: lf.filename }))
-      : Array.from(fileInput.files);
+    const selectedRows = getSelectedRows();
+    if (!selectedRows.length) {
+      alert('Hãy chọn ít nhất 1 video để đăng.');
+      return;
+    }
+    const selectedNames = new Set(selectedRows.map(r => r.dataset.filename));
+    const files = selectedRows.map(r => ({ name: r.dataset.filename }));
     uploadStarted = false;
     const uploadId = (window.crypto && crypto.randomUUID)
       ? crypto.randomUUID()
@@ -1574,8 +1646,37 @@
     buildOverlay(files);
     submitBtn.disabled = true;
 
-    const fd = new FormData(uploadForm);
+    const fd = new FormData();
     fd.append('upload_id', uploadId);
+    fd.append('description', descInput.value);
+    fd.append('tags', tagsInput.value);
+    fd.append('privacy', privacyInput.value);
+    fd.append('timezone', timezoneInput.value);
+    fd.append('upload_filter', uploadFilterInput.value);
+    const modeEl = document.querySelector('input[name="schedule_mode"]:checked');
+    fd.append('schedule_mode', modeEl ? modeEl.value : 'now');
+    fd.append('delete_after_upload', deleteAfterInput && deleteAfterInput.checked ? '1' : '0');
+    fd.append('use_ai_on_upload', useAiOnUploadInput && useAiOnUploadInput.checked ? '1' : '0');
+    if (titleLangInput && titleLangInput.value) {
+      fd.append('ai_language', titleLangInput.value);
+    }
+
+    if (isLocalMode()) {
+      selectedRows.forEach(row => {
+        fd.append('local_paths', row.dataset.localPath || '');
+        fd.append('titles', row.querySelector('.vr-title')?.value || '');
+        fd.append('schedules', row.querySelector('.vr-schedule')?.value || '');
+      });
+    } else {
+      const fileByName = new Map(Array.from(fileInput.files).map(f => [f.name, f]));
+      selectedRows.forEach(row => {
+        const f = fileByName.get(row.dataset.filename);
+        if (!f) return;
+        fd.append('video', f);
+        fd.append('titles', row.querySelector('.vr-title')?.value || '');
+        fd.append('schedules', row.querySelector('.vr-schedule')?.value || '');
+      });
+    }
 
     let pollTimer = null;
     let sseSource = null;

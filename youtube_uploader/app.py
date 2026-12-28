@@ -508,14 +508,20 @@ def _handle_upload_form():
     else:
         delete_after = bool(settings.get("delete_after_upload", False))
 
+    # Tùy chọn dùng AI tự tạo tiêu đề ngay lúc đăng cho các video chưa có tiêu đề thủ công
+    use_ai_on_upload = request.form.get("use_ai_on_upload") in (
+        "1", "on", "true", "yes",
+    )
+    ai_language = (request.form.get("ai_language") or "").strip() or None
+
     items = []
     if local_paths:
         # Chế độ thư mục gốc trên máy: zero-copy, upload thẳng từ file thật & xóa được file gốc!
         for i, real_path in enumerate(local_paths):
             orig_name = os.path.basename(real_path)
-            title = (titles[i] if i < len(titles) else "").strip()
-            if not title:
-                title = os.path.splitext(orig_name)[0][:100]
+            raw_title = (titles[i] if i < len(titles) else "").strip()
+            has_manual_title = bool(raw_title)
+            title = raw_title if raw_title else os.path.splitext(orig_name)[0][:100]
             title = ai_engine.clean_title(title)
 
             schedule_dt = (schedules[i] if i < len(schedules) else "").strip()
@@ -529,6 +535,7 @@ def _handle_upload_form():
             item = {
                 "filename": orig_name,
                 "title": title,
+                "has_manual_title": has_manual_title,
                 "path": os.path.abspath(real_path),
                 "is_local_original": True,
                 "schedule": None,
@@ -557,9 +564,9 @@ def _handle_upload_form():
             if not filename:
                 ext = os.path.splitext(file.filename)[1].lower()
                 filename = f"video_{i}{ext}"
-            title = (titles[i] if i < len(titles) else "").strip()
-            if not title:
-                title = os.path.splitext(filename)[0][:100]
+            raw_title = (titles[i] if i < len(titles) else "").strip()
+            has_manual_title = bool(raw_title)
+            title = raw_title if raw_title else os.path.splitext(filename)[0][:100]
             title = ai_engine.clean_title(title)
 
             save_dir = tempfile.mkdtemp(dir=config.UPLOAD_DIR)
@@ -577,6 +584,7 @@ def _handle_upload_form():
             item = {
                 "filename": file.filename,
                 "title": title,
+                "has_manual_title": has_manual_title,
                 "path": saved_path,
                 "schedule": None,
                 "meta": meta,
@@ -601,6 +609,8 @@ def _handle_upload_form():
     options = {
         "filter": upload_filter,
         "delete_after": delete_after,
+        "use_ai": use_ai_on_upload,
+        "ai_language": ai_language,
     }
     batch_id = upload_manager.create_batch(items, schedule_mode, options)
     progress_url = url_for("batch_detail", batch_id=batch_id)

@@ -16,6 +16,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
+import ai_engine
 import app_settings
 import config
 import media_probe
@@ -220,6 +221,7 @@ def _process_item(batch_id: str, idx: int) -> None:
     try:
         # Lọc theo tùy chọn "chỉ đăng Short / chỉ đăng video Long".
         # Video bị bỏ qua KHÔNG được upload nên KHÔNG xóa file.
+        probe = None
         if upload_filter != "all":
             probe = media_probe.probe_video(path)
             kind = probe.get("kind")
@@ -230,6 +232,39 @@ def _process_item(batch_id: str, idx: int) -> None:
                              error=f"Bỏ qua — đang chỉ đăng {want}, "
                                    f"video này là {got}.")
                 return
+
+        # Tùy chọn dùng AI tự tạo tiêu đề ngay lúc đăng (chỉ cho video chưa ghi tiêu đề tay)
+        if options.get("use_ai") and not snapshot.get("has_manual_title"):
+            try:
+                if probe is None:
+                    probe = media_probe.probe_video(path)
+                ai_status = ai_engine.ai_config_status()
+                frames = []
+                audio = b""
+                if ai_status.get("provider") == "gemini" and ai_status.get("has_key"):
+                    frames = media_probe.extract_video_frames(path, probe.get("duration"))
+                    audio = media_probe.extract_video_audio(path, probe.get("duration"))
+                embedded = (probe.get("embedded_meta") or "").strip()
+                desc = meta.get("description", "")
+                eff_desc = f"{desc} | {embedded}".strip(" |") if (desc and embedded) else (desc or embedded)
+                ai_title, _ = ai_engine.generate_title_with_status(
+                    probe,
+                    snapshot.get("filename") or os.path.basename(path),
+                    meta.get("tags", []),
+                    eff_desc,
+                    video_frames=frames,
+                    language=options.get("ai_language"),
+                    video_audio=audio,
+                )
+                if ai_title:
+                    meta["title"] = ai_title
+                    with _lock:
+                        b = _batches.get(batch_id)
+                        if b and idx < len(b["items"]):
+                            b["items"][idx]["title"] = ai_title
+                            b["items"][idx]["meta"]["title"] = ai_title
+            except Exception as exc:  # noqa: BLE001
+                _logger.warning("Không tạo được tiêu đề AI lúc đăng (%s): %s", path, exc)
 
         if mode == "local":
             if not snapshot.get("schedule"):
