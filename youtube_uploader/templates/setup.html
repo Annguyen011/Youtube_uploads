@@ -3,18 +3,43 @@
 {% block content %}
 
 <div class="card">
-  <h2>⚙️ Thiết lập kết nối YouTube</h2>
+  <h2>⚡ Kết nối tài khoản YouTube (1 chạm)</h2>
+  {% if status.has_client_secrets %}
   <p class="muted">
-    Hoàn thành 3 bước bên dưới để app có thể upload video lên kênh của bạn.
-    Làm <strong>một lần duy nhất</strong> — sau đó mọi thứ dùng qua web app.
+    Ứng dụng đã sẵn sàng kết nối Google! Từ giờ bạn chỉ cần bấm <strong>1 nút duy nhất</strong>
+    để đăng nhập hoặc thêm tài khoản YouTube mới (tự động ghi nhớ để chuyển nhanh trên thanh menu).
   </p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px;">
+    {% if status.authed %}
+      <a href="{{ url_for('login_start', switch=1) }}" class="btn btn-primary btn-lg">
+        ➕ Đăng nhập thêm tài khoản khác
+      </a>
+      <a href="{{ url_for('upload') }}" class="btn btn-secondary">⬆️ Đi tới Upload video</a>
+    {% else %}
+      <a href="{{ url_for('login_start', switch=1) }}" class="btn btn-primary btn-lg">
+        🔗 Đăng nhập bằng Google (1 chạm)
+      </a>
+    {% endif %}
+  </div>
+  {% else %}
+  <p class="muted">
+    Hoàn thành bước nạp <code>client_secrets.json</code> <strong>một lần duy nhất</strong> cho cả app —
+    sau đó mọi tài khoản YouTube chỉ cần bấm 1 nút để đăng nhập.
+  </p>
+  {% endif %}
 </div>
+
+{% if status.has_client_secrets %}
+<details class="card" style="cursor:pointer;">
+  <summary style="font-weight:700;font-size:15px;">⚙️ Cấu hình nâng cao: Cập nhật file client_secrets.json (đã thiết lập ✅)</summary>
+  <div style="margin-top:16px;cursor:default;">
+{% endif %}
 
 <div class="setup-status">
   <div class="card step">
     <div class="step-num">1</div>
     <div>
-      <h3>Tạo dự án Google Cloud & tải client_secrets.json</h3>
+      <h3>Tạo dự án Google Cloud &amp; tải client_secrets.json</h3>
       <ol class="muted">
         <li>Vào <a href="https://console.cloud.google.com/" target="_blank">Google Cloud Console</a> → Tạo project.</li>
         <li>Bật <strong>YouTube Data API v3</strong>.</li>
@@ -31,15 +56,17 @@
   <div class="card step">
     <div class="step-num">2</div>
     <div>
-      <h3>Dán nội dung client_secrets.json ở đây</h3>
+      <h3>Chọn file hoặc dán nội dung client_secrets.json</h3>
       <p class="muted">
-        Mở file <code>client_secrets.json</code> bạn vừa tải bằng trình soạn thảo,
-        copy toàn bộ nội dung (bắt đầu bằng dấu <code>{</code> và kết thúc bằng <code>}</code>)
-        rồi dán vào ô bên dưới.
+        Chọn trực tiếp file <code>client_secrets.json</code> từ máy hoặc dán nội dung JSON vào ô bên dưới.
       </p>
-      <form method="post" class="form">
-        <textarea name="client_secrets" rows="10"
-          placeholder='{"installed": {"client_id": "...", ...}}'
+      <form method="post" enctype="multipart/form-data" class="form">
+        <div class="form-group">
+          <label for="client_secrets_file">Chọn file JSON nhanh</label>
+          <input type="file" id="client_secrets_file" name="client_secrets_file" accept=".json,application/json">
+        </div>
+        <textarea name="client_secrets" rows="6"
+          placeholder='Hoặc dán nội dung {"installed": {"client_id": "...", ...}}'
           style="font-family: monospace; width:100%;">{{ existing }}</textarea>
         <div class="form-actions" style="margin-top:10px;">
           <button type="submit" name="action" value="save_secrets" class="btn btn-primary">💾 Lưu client_secrets.json</button>
@@ -73,6 +100,11 @@
     </div>
   </div>
 </div>
+
+{% if status.has_client_secrets %}
+  </div>
+</details>
+{% endif %}
 
 <div class="card">
   <h3>📊 Trạng thái hiện tại</h3>

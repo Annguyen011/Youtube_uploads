@@ -253,6 +253,18 @@ def list_saved_accounts() -> tuple:
     return active_items + other_items, active_id
 
 
+_CHANNEL_CACHE = {"ts": 0.0, "data": None}
+_CHANNEL_CACHE_LOCK = threading.Lock()
+_CHANNEL_CACHE_TTL = 60  # 60 giây
+
+
+def invalidate_caches() -> None:
+    """Xóa cache thông tin kênh khi đổi tài khoản / đăng xuất / xóa video."""
+    with _CHANNEL_CACHE_LOCK:
+        _CHANNEL_CACHE["ts"] = 0.0
+        _CHANNEL_CACHE["data"] = None
+
+
 def switch_account(account_id: str) -> dict:
     """Chuyển ngay sang một tài khoản đã nhớ bằng 1 click."""
     safe_id = _safe_account_id(account_id)
@@ -268,6 +280,7 @@ def switch_account(account_id: str) -> dict:
     meta["last_used"] = datetime.now().isoformat(timespec="seconds")
     reg["active_id"] = safe_id
     _write_accounts_registry(reg)
+    invalidate_caches()
     return meta
 
 
@@ -298,8 +311,14 @@ def build_youtube():
     )
 
 
-def get_channel_info():
-    """Lấy thông tin kênh hiện tại (tên, id, số video)."""
+def get_channel_info(force_refresh: bool = False):
+    """Lấy thông tin kênh hiện tại (tên, id, số video) — có cache 60s cho web mượt."""
+    now = time.monotonic()
+    if not force_refresh:
+        with _CHANNEL_CACHE_LOCK:
+            if _CHANNEL_CACHE["data"] is not None and (now - _CHANNEL_CACHE["ts"]) < _CHANNEL_CACHE_TTL:
+                return dict(_CHANNEL_CACHE["data"])
+
     youtube = build_youtube()
     resp = youtube.channels().list(
         part="snippet,statistics", mine=True
@@ -308,11 +327,15 @@ def get_channel_info():
     if not items:
         return {"title": "Unknown", "id": None, "videoCount": 0}
     it = items[0]
-    return {
+    info = {
         "title": it["snippet"]["title"],
         "id": it["id"],
         "videoCount": it["statistics"].get("videoCount", 0),
     }
+    with _CHANNEL_CACHE_LOCK:
+        _CHANNEL_CACHE["ts"] = now
+        _CHANNEL_CACHE["data"] = dict(info)
+    return info
 
 
 _TRENDS_CACHE = {}
@@ -359,15 +382,15 @@ def _parse_rfc3339(value: str):
 
 
 def list_channel_videos(limit: int = 50, include_private: bool = False) -> list:
-    """Liệt kê video của kênh hiện tại để làm mốc lên lịch tự động.
+    """Liệt kê video của kênh hiện tại.
 
-    Tách rõ 2 loại:
+    Nếu limit=None hoặc limit <= 0: tải ĐẦY ĐỦ toàn bộ video trong danh sách
+    tải lên của kênh (phân trang hết playlist `uploads`).
+
+    Tách rõ 3 trạng thái:
       - status="posted"    : video đã đăng (công khai/không công khai)
       - status="scheduled" : video đã đặt lịch nhưng chưa tới giờ đăng
-      - status="private"   : video riêng tư chưa đặt lịch (nếu được yêu cầu)
-
-    Mỗi phần tử: {id, title, time, status, url}, trong đó ``time`` là thời
-    điểm đăng dạng RFC3339 để client tính mốc lịch tiếp theo.
+      - status="private"   : video riêng tư chưa đặt lịch (nếu include_private=True)
     """
     from datetime import datetime, timezone
 
@@ -386,13 +409,15 @@ def list_channel_videos(limit: int = 50, include_private: bool = False) -> list:
     if not uploads:
         return []
 
+    fetch_all = limit is None or limit <= 0
     video_ids = []
     page_token = None
-    while len(video_ids) < limit:
+    while fetch_all or len(video_ids) < limit:
+        batch_size = 50 if fetch_all else min(50, limit - len(video_ids))
         page = youtube.playlistItems().list(
             part="contentDetails",
             playlistId=uploads,
-            maxResults=min(50, limit - len(video_ids)),
+            maxResults=batch_size,
             pageToken=page_token,
         ).execute()
         for it in page.get("items", []):
@@ -410,11 +435,12 @@ def list_channel_videos(limit: int = 50, include_private: bool = False) -> list:
     for i in range(0, len(video_ids), 50):
         chunk = video_ids[i:i + 50]
         vres = youtube.videos().list(
-            part="snippet,status", id=",".join(chunk)
+            part="snippet,status,statistics", id=",".join(chunk)
         ).execute()
         for it in vres.get("items", []):
             snippet = it.get("snippet", {})
             status = it.get("status", {})
+            stats = it.get("statistics", {}) or {}
             publish_at = status.get("publishAt")
             published_at = snippet.get("publishedAt")
             privacy = status.get("privacyStatus", "")
@@ -434,11 +460,20 @@ def list_channel_videos(limit: int = 50, include_private: bool = False) -> list:
                 continue
             if not ref_time:
                 continue
+            thumbs = snippet.get("thumbnails") or {}
+            thumb_url = (
+                (thumbs.get("medium") or {}).get("url")
+                or (thumbs.get("default") or {}).get("url")
+                or ""
+            )
             videos.append({
                 "id": it.get("id"),
                 "title": snippet.get("title", "(không tiêu đề)"),
                 "time": ref_time,
                 "status": state,
+                "privacy": privacy,
+                "views": int(stats.get("viewCount") or 0),
+                "thumbnail": thumb_url,
                 "url": f"https://www.youtube.com/watch?v={it.get('id')}",
             })
 
@@ -454,6 +489,7 @@ def delete_channel_video(video_id: str) -> None:
     youtube = build_youtube()
     try:
         youtube.videos().delete(id=video_id).execute()
+        invalidate_caches()
     except HttpError as exc:
         status = getattr(exc.resp, "status", None)
         if status == 403:

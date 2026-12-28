@@ -76,7 +76,7 @@ def probe_video(path: str) -> dict:
             height = st.get("height")
             break
 
-    # Thời lượng: ưu tiên định dạng level, rồi stream video
+    # Thời lượng & metadata nhúng (title/comment/description trong container MP4/MOV/MKV)
     duration = None
     fmt = data.get("format", {})
     if fmt.get("duration"):
@@ -84,6 +84,14 @@ def probe_video(path: str) -> dict:
             duration = float(fmt["duration"])
         except ValueError:
             duration = None
+
+    fmt_tags = fmt.get("tags") or {}
+    meta_parts = []
+    for k in ("title", "description", "comment", "synopsis"):
+        val = (fmt_tags.get(k) or fmt_tags.get(k.upper()) or "").strip()
+        if val and val not in meta_parts:
+            meta_parts.append(val)
+    embedded_meta = " | ".join(meta_parts)[:240]
 
     # Xác định loại
     kind, reason = classify(width, height, duration)
@@ -96,6 +104,7 @@ def probe_video(path: str) -> dict:
         "aspect": aspect,
         "kind": kind,
         "reason": reason,
+        "embedded_meta": embedded_meta,
     }
     if cache_key is not None:
         with _PROBE_CACHE_LOCK:

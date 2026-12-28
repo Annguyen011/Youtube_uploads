@@ -1,4 +1,5 @@
 """Web app upload & lập lịch video YouTube (Flask)."""
+import gzip
 import os
 import json
 import signal
@@ -26,6 +27,28 @@ HCM_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 config.ensure_dirs()
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "upload-video-yt-secret")
+app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 86400
+
+
+@app.after_request
+def optimize_http_response(response):
+    """Nén gzip cho HTML/JSON/CSS/JS lớn để trang web tải siêu mượt."""
+    if (
+        response.status_code == 200
+        and not response.direct_passthrough
+        and "gzip" in request.headers.get("Accept-Encoding", "").lower()
+        and "Content-Encoding" not in response.headers
+    ):
+        ctype = (response.content_type or "").lower()
+        if any(t in ctype for t in ("text/", "application/json", "application/javascript")):
+            body = response.get_data()
+            if len(body) >= 1024:
+                compressed = gzip.compress(body, compresslevel=5)
+                response.set_data(compressed)
+                response.headers["Content-Encoding"] = "gzip"
+                response.headers["Content-Length"] = str(len(compressed))
+                response.headers["Vary"] = "Accept-Encoding"
+    return response
 
 
 @app.context_processor
@@ -179,10 +202,13 @@ def setup():
                 flash("Không tìm thấy mẫu prompt để xóa.", "error")
             return redirect(url_for("setup"))
 
-        # Mặc định: lưu client_secrets.json vừa dán
+        # Mặc định: lưu client_secrets.json vừa dán hoặc tải file lên
+        uploaded_secret = request.files.get("client_secrets_file")
         raw = request.form.get("client_secrets", "").strip()
+        if uploaded_secret and uploaded_secret.filename:
+            raw = uploaded_secret.read().decode("utf-8", errors="replace").strip()
         if not raw:
-            flash("Vui lòng dán nội dung client_secrets.json.", "error")
+            flash("Vui lòng chọn file hoặc dán nội dung client_secrets.json.", "error")
             return redirect(url_for("setup"))
         try:
             data = json.loads(raw)
@@ -316,6 +342,7 @@ def _build_flow():
 def logout():
     if os.path.exists(config.TOKEN_FILE):
         os.remove(config.TOKEN_FILE)
+    yt_upload.invalidate_caches()
     flash("Đã đăng xuất. Các tài khoản đã nhớ vẫn được giữ để đăng nhập lại nhanh.", "success")
     return redirect(url_for("index"))
 
@@ -571,12 +598,12 @@ def batch_detail(batch_id: str):
 
 @app.route("/videos")
 def channel_videos_page():
-    """Trang quản lý, xóa video của kênh đã kết nối."""
+    """Trang quản lý, xóa ĐẦY ĐỦ toàn bộ video của kênh đã kết nối."""
     if not yt_upload.is_authenticated():
         flash("Vui lòng kết nối YouTube trước.", "error")
         return redirect(url_for("index"))
     try:
-        videos = yt_upload.list_channel_videos(limit=200, include_private=True)
+        videos = yt_upload.list_channel_videos(limit=None, include_private=True)
         error = None
     except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
         videos, error = [], str(exc)
@@ -595,10 +622,10 @@ def channel_video_delete(video_id: str):
         flash("Vui lòng kết nối YouTube trước.", "error")
         return redirect(url_for("index"))
     try:
-        videos = yt_upload.list_channel_videos(limit=200, include_private=True)
+        videos = yt_upload.list_channel_videos(limit=None, include_private=True)
         if not any(video["id"] == video_id for video in videos):
             flash(
-                "Không tìm thấy video trong 200 video gần nhất của kênh hiện tại.",
+                "Không tìm thấy video trong danh sách của kênh hiện tại.",
                 "error",
             )
             return redirect(url_for("channel_videos_page"))
@@ -622,7 +649,7 @@ def channel_videos_delete_selected():
     try:
         owned_ids = {
             video["id"]
-            for video in yt_upload.list_channel_videos(limit=200, include_private=True)
+            for video in yt_upload.list_channel_videos(limit=None, include_private=True)
         }
     except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
         flash(f"Không thể tải danh sách video để xác minh: {exc}", "error")
@@ -684,6 +711,12 @@ def analyze():
         probe = media_probe.probe_video(tmp_path)
         tags = parse_tags(request.form.get("tags", ""))
         description = request.form.get("description", "").strip()
+        embedded = (probe.get("embedded_meta") or "").strip()
+        effective_desc = (
+            f"{description} | {embedded}".strip(" |")
+            if (description and embedded)
+            else (description or embedded)
+        )
         language = (request.form.get("language", "") or "").strip() or None
         ai_status = ai_engine.ai_config_status()
         trends, trend_error = _title_trends(ai_status)
@@ -693,7 +726,7 @@ def analyze():
                 tmp_path, probe.get("duration"), max_frames=5
             )
         titles, ai_generated = ai_engine.suggest_titles_with_status(
-            probe, filename, tags, description,
+            probe, filename, tags, effective_desc,
             video_frames=frames, trends=trends, language=language,
         )
     except Exception as e:  # noqa: BLE001
@@ -711,11 +744,16 @@ def analyze():
     visual_warning = _title_generation_warning(
         ai_status, ai_generated, frames
     )
+    kind = probe.get("kind", "short")
     return jsonify({
         "ok": True,
         "filename": filename,
         "probe": probe,
         "titles": titles,
+        "scored_titles": [
+            {"title": t, "score": ai_engine.score_title(t, kind=kind)}
+            for t in (titles or [])
+        ],
         "ai": ai_status,
         "visual_analysis": ai_generated and bool(frames),
         "warning": visual_warning,
@@ -756,12 +794,19 @@ def analyze_batch():
                 frames = media_probe.extract_video_frames(
                     tmp_path, probe.get("duration")
                 )
+            embedded = (probe.get("embedded_meta") or "").strip()
+            effective_desc = (
+                f"{description} | {embedded}".strip(" |")
+                if (description and embedded)
+                else (description or embedded)
+            )
             title, ai_generated = ai_engine.generate_title_with_status(
-                probe, fname, tags, description,
+                probe, fname, tags, effective_desc,
                 video_frames=frames, trends=trends, language=language,
             )
             entry.update({
                 "title": title,
+                "title_score": ai_engine.score_title(title, kind=probe.get("kind") or "short"),
                 "visual_analysis": ai_generated and bool(frames),
                 "kind": probe.get("kind"),
                 "format_label": ("📱 Short" if probe.get("kind") == "short"

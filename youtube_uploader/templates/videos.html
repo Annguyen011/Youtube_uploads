@@ -3,12 +3,12 @@
 {% block content %}
 <div class="card">
   <div class="section-title">
-    <span>Video của kênh</span>
+    <span>🎬 Video của kênh {% if videos %}<span class="badge badge-done" style="margin-left:6px;">{{ videos|length }} video</span>{% endif %}</span>
     <a class="btn btn-outline btn-sm" href="{{ url_for('index') }}">← Trang chủ</a>
   </div>
   <p class="muted small">
-    Hiển thị tối đa 200 video gần nhất, gồm video công khai, không công khai,
-    riêng tư và đã lên lịch. Xóa video là thao tác vĩnh viễn trên YouTube.
+    Hiển thị <strong>đầy đủ toàn bộ video</strong> đã tải lên kênh (công khai, không công khai,
+    riêng tư và đã lên lịch). Xóa video là thao tác vĩnh viễn trên YouTube.
   </p>
 
   {% if orphan_count is defined and orphan_count > 0 %}
@@ -26,16 +26,17 @@
   {% if error %}
   <div class="flash flash-error">Không tải được danh sách video: {{ error }}</div>
   {% elif videos %}
-  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0;">
-    <button type="button" class="btn btn-outline btn-sm status-filter active" data-filter="all">Tất cả</button>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:14px 0;">
+    <input type="text" id="video-search" placeholder="🔍 Tìm nhanh theo tiêu đề..."
+           style="flex:1;min-width:210px;padding:8px 12px;font-size:13.5px;">
+    <button type="button" class="btn btn-outline btn-sm status-filter active" data-filter="all">Tất cả ({{ videos|length }})</button>
     <button type="button" class="btn btn-outline btn-sm status-filter" data-filter="posted">Đã đăng</button>
     <button type="button" class="btn btn-outline btn-sm status-filter" data-filter="scheduled">Đã đặt lịch</button>
     <button type="button" class="btn btn-outline btn-sm status-filter" data-filter="private">Riêng tư</button>
-    <span style="flex:1;"></span>
     <form method="post" action="{{ url_for('channel_videos_delete_selected') }}" id="bulk-delete-form"
           onsubmit="return confirmBulkDelete();">
       <button type="submit" class="btn btn-danger btn-sm" id="bulk-delete-btn" disabled>
-        🗑️ Xóa các video đã chọn (<span id="selected-count">0</span>)
+        🗑️ Xóa đã chọn (<span id="selected-count">0</span>)
       </button>
     </form>
   </div>
@@ -50,17 +51,30 @@
       </thead>
       <tbody id="videos-tbody">
         {% for video in videos|reverse %}
-        <tr data-status="{{ video.status }}">
+        <tr data-status="{{ video.status }}" data-title="{{ video.title|lower }}">
           <td>
             <input type="checkbox" class="video-check" name="video_ids" value="{{ video.id }}" form="bulk-delete-form">
           </td>
-          <td><a href="{{ video.url }}" target="_blank" rel="noopener">{{ video.title }}</a></td>
+          <td>
+            <div style="display:flex;align-items:center;gap:10px;">
+              {% if video.thumbnail %}
+              <img src="{{ video.thumbnail }}" alt="" loading="lazy"
+                   style="width:72px;height:40px;object-fit:cover;border-radius:6px;flex:0 0 auto;background:#1e293b;">
+              {% endif %}
+              <div style="min-width:0;">
+                <a href="{{ video.url }}" target="_blank" rel="noopener" style="font-weight:600;">{{ video.title }}</a>
+                {% if video.views is defined %}
+                <div class="muted small">👁️ {{ "{:,}".format(video.views) }} lượt xem</div>
+                {% endif %}
+              </div>
+            </div>
+          </td>
           <td>
             <span class="badge badge-{{ 'scheduled' if video.status == 'scheduled' else ('private' if video.status == 'private' else 'done') }}">
               {{ {'posted': 'Đã đăng', 'scheduled': 'Đã đặt lịch', 'private': 'Riêng tư'}[video.status] }}
             </span>
           </td>
-          <td>{{ video.time }}</td>
+          <td class="small">{{ video.time[:16].replace('T', ' ') if video.time else '—' }}</td>
           <td>
             <form method="post" action="{{ url_for('channel_video_delete', video_id=video.id) }}"
                   onsubmit="return confirm('Xóa vĩnh viễn video này khỏi YouTube?');">
@@ -83,8 +97,10 @@
     const selectAll = document.getElementById('select-all-videos');
     const countEl = document.getElementById('selected-count');
     const bulkBtn = document.getElementById('bulk-delete-btn');
+    const searchInput = document.getElementById('video-search');
     const rows = Array.from(document.querySelectorAll('#videos-tbody tr'));
     const filterBtns = Array.from(document.querySelectorAll('.status-filter'));
+    let activeFilter = 'all';
 
     function visibleChecks() {
       return rows
@@ -101,17 +117,28 @@
       selectAll.checked = vis.length > 0 && vis.every(cb => cb.checked);
     }
 
+    function applyFilters() {
+      const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+      rows.forEach(tr => {
+        const matchStatus = (activeFilter === 'all' || tr.dataset.status === activeFilter);
+        const matchQuery = !q || (tr.dataset.title || '').includes(q);
+        tr.style.display = (matchStatus && matchQuery) ? '' : 'none';
+      });
+      updateCount();
+    }
+
     filterBtns.forEach(btn => {
       btn.addEventListener('click', () => {
         filterBtns.forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        const filter = btn.dataset.filter;
-        rows.forEach(tr => {
-          tr.style.display = (filter === 'all' || tr.dataset.status === filter) ? '' : 'none';
-        });
-        updateCount();
+        activeFilter = btn.dataset.filter;
+        applyFilters();
       });
     });
+
+    if (searchInput) {
+      searchInput.addEventListener('input', applyFilters);
+    }
 
     selectAll.addEventListener('change', () => {
       visibleChecks().forEach(cb => { cb.checked = selectAll.checked; });

@@ -6,7 +6,7 @@
   <title>{% block title %}YT Uploader Studio{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script>
     (function () {
@@ -20,7 +20,11 @@
 </head>
 <body>
   <nav class="navbar">
-    <a class="brand" href="{{ url_for('index') }}">YT Studio</a>
+    <a class="brand" href="{{ url_for('index') }}">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>KINO</span>
+      <span class="brand-tag">STUDIO</span>
+    </a>
     <div class="nav-links">
       <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' }}">Trang chủ</a>
       <a href="{{ url_for('setup') }}" class="{{ 'active' if request.endpoint == 'setup' }}">Thiết lập & AI</a>

@@ -7,10 +7,19 @@
       Đăng hàng loạt YouTube Shorts &amp; Long, lọc chỉ giữ Short, tự xóa file sau khi đăng
       và tạo <strong>tiêu đề viral đa ngôn ngữ</strong> bằng API AI miễn phí.
     </p>
-    <div class="hero-actions">
+    <div class="hero-actions" style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      {% if yt_upload and yt_upload.has_client_secrets() %}
+      <a class="btn btn-primary btn-lg" href="{{ url_for('login_start', switch=1) }}">
+        🔗 Đăng nhập Google ngay (1 chạm)
+      </a>
+      <a class="btn btn-outline btn-lg" href="{{ url_for('setup') }}">
+        ⚙️ Thiết lập &amp; AI miễn phí
+      </a>
+      {% else %}
       <a class="btn btn-primary btn-lg" href="{{ url_for('setup') }}">
         ⚙️ Bắt đầu: Thiết lập kết nối &amp; AI miễn phí
       </a>
+      {% endif %}
     </div>
     <p class="muted small mt-1">
       Chỉ cần kết nối 1 lần duy nhất. Hỗ trợ miễn phí Google Gemini (xem trực tiếp video),

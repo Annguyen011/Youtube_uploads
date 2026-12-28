@@ -56,6 +56,12 @@
         <button type="button" id="btn-autosched" class="btn btn-secondary" disabled>🔢 Lên lịch tự động</button>
       </div>
       <div class="form-group" style="margin-top:10px;">
+        <label class="radio-opt" style="max-width:420px;cursor:pointer;">
+          <input type="checkbox" id="auto-gen-on-select">
+          <span>⚡ Tự động tạo tiêu đề ngay khi chọn video mới</span>
+        </label>
+      </div>
+      <div class="form-group" style="margin-top:10px;">
         <label for="title-language">Ngôn ngữ tạo tiêu đề AI</label>
         <select id="title-language">
           {% for code, lang in languages.items() %}
@@ -229,6 +235,7 @@
   const btnGen = document.getElementById('btn-gen-all');
   const btnAutoSched = document.getElementById('btn-autosched');
   const titleLangInput = document.getElementById('title-language');
+  const autoGenOnSelect = document.getElementById('auto-gen-on-select');
   const uploadedFilenames = new Set({{ (uploaded_filenames or []) | tojson }});
   const genStatus = document.getElementById('gen-status');
   const submitBtn = document.getElementById('submit-btn');
@@ -352,7 +359,49 @@
     return `${d}/${m}/${y} ${time}`;
   }
 
-  fileInput.addEventListener('change', renderList);
+  function calcLocalCtrScore(title, kind = 'short') {
+    const t = String(title || '').trim();
+    if (!t) return null;
+    let s = 50;
+    if (t.length >= 38 && t.length <= 88) s += 18;
+    else if (t.length >= 24 && t.length <= 100) s += 10;
+    else s -= 10;
+    const hookRe = /(\?|!|tại sao|sự thật|bí mật|ít ai|đừng|sai lầm|cảnh báo|ngược lại|không ngờ|why|secret|truth|never|mistake|nobody|hidden|twist)/i;
+    if (hookRe.test(t.slice(0, 48))) s += 16;
+    else if (hookRe.test(t)) s += 8;
+    if (/\b\d{1,3}\b/.test(t.slice(0, 48))) s += 6;
+    const tags = t.match(/#[\p{L}\p{N}_]+/gu) || [];
+    if (tags.length >= 2 && tags.length <= 3) s += 8;
+    else if (tags.length === 1) s += 3;
+    else if (tags.length > 4) s -= 8;
+    if (kind === 'short' && tags.some(x => x.toLowerCase() === '#shorts')) s += 4;
+    const slop = (t.match(/\b(xem đến cuối|bạn sẽ bất ngờ|must watch|don't miss|facebook|\(1\)|viral)\b/gi) || []).length;
+    s -= slop * 12;
+    return Math.max(0, Math.min(100, Math.round(s)));
+  }
+
+  function updateScoreBadge(row, explicitScore = null) {
+    const badge = row.querySelector('.vr-score');
+    const titleInput = row.querySelector('.vr-title');
+    if (!badge || !titleInput) return;
+    const score = explicitScore != null
+      ? Math.round(explicitScore)
+      : calcLocalCtrScore(titleInput.value, row.dataset.kind || 'short');
+    if (score == null) {
+      badge.textContent = 'CTR —';
+      badge.className = 'vr-score';
+      return;
+    }
+    badge.textContent = 'CTR ' + score;
+    badge.className = 'vr-score ' + (score >= 80 ? 'high' : (score >= 60 ? 'mid' : 'low'));
+  }
+
+  fileInput.addEventListener('change', () => {
+    renderList();
+    if (autoGenOnSelect && autoGenOnSelect.checked && fileInput.files.length > 0) {
+      btnGen.click();
+    }
+  });
 
   function renderList() {
     const files = Array.from(fileInput.files);
@@ -372,12 +421,15 @@
           ${uploadedBadge}
           <span class="badge badge-format vr-format">—</span>
           <span class="muted small vr-meta"></span>
+          <button type="button" class="vr-alt-btn" title="Gợi ý 5 góc tiêu đề viral cho riêng video này">✨ 5 góc</button>
           <button type="button" class="vr-remove" data-idx="${idx}" title="Không đăng video này">✕ Xóa</button>
         </div>
         <div class="vr-body">
           <input type="text" name="titles" maxlength="100" placeholder="Tiêu đề (tự sinh hoặc gõ tay)..." class="vr-title">
+          <span class="vr-score" title="Điểm sức hút tiêu đề (CTR)">CTR —</span>
           <span class="vr-count">0/100</span>
         </div>
+        <div class="vr-alts"></div>
         <div class="vr-schedule-row">
           <label class="vr-sched-label">📅 Ngày/giờ:</label>
           <input type="datetime-local" name="schedules" class="vr-schedule" value="${scheduleDefaults[idx] || ''}">
@@ -391,8 +443,71 @@
       videoList.appendChild(row);
       const titleInput = row.querySelector('.vr-title');
       const count = row.querySelector('.vr-count');
-      titleInput.addEventListener('input', () => count.textContent = titleInput.value.length + '/100');
+      titleInput.addEventListener('input', () => {
+        count.textContent = titleInput.value.length + '/100';
+        updateScoreBadge(row);
+      });
       row.querySelector('.vr-remove').addEventListener('click', () => removeFile(idx));
+
+      // Gợi ý 5 góc tiêu đề viral cho RIÊNG video này (1 click)
+      const altBtn = row.querySelector('.vr-alt-btn');
+      const altWrap = row.querySelector('.vr-alts');
+      if (altBtn && altWrap) {
+        altBtn.addEventListener('click', async () => {
+          altBtn.disabled = true;
+          altBtn.textContent = '⏳ Đang tạo...';
+          altWrap.innerHTML = '';
+          altWrap.classList.remove('show');
+          const fd = new FormData();
+          fd.append('video', f);
+          fd.append('tags', tagsInput.value);
+          fd.append('description', descInput.value);
+          if (titleLangInput && titleLangInput.value) {
+            fd.append('language', titleLangInput.value);
+          }
+          try {
+            const res = await fetch('/analyze', { method: 'POST', body: fd });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Không tạo được gợi ý.');
+            if (data.probe) {
+              applyFormat(row, {
+                kind: data.probe.kind,
+                format_label: data.probe.kind === 'short' ? '📱 Short' : (data.probe.kind === 'long' ? '🎬 Long' : '—'),
+                duration_text: data.probe.duration_text,
+                width: data.probe.width,
+                height: data.probe.height,
+              });
+            }
+            const items = data.scored_titles || (data.titles || []).map(t => ({ title: t, score: null }));
+            items.forEach(item => {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'vr-alt-item';
+              const txt = document.createElement('span');
+              txt.textContent = item.title;
+              const sc = document.createElement('span');
+              sc.className = 'vr-score ' + ((item.score || 0) >= 80 ? 'high' : ((item.score || 0) >= 60 ? 'mid' : 'low'));
+              sc.textContent = item.score != null ? 'CTR ' + Math.round(item.score) : 'Chọn';
+              btn.appendChild(txt);
+              btn.appendChild(sc);
+              btn.addEventListener('click', () => {
+                titleInput.value = item.title;
+                titleInput.dispatchEvent(new Event('input'));
+                updateScoreBadge(row, item.score);
+                altWrap.classList.remove('show');
+                scheduleSave();
+              });
+              altWrap.appendChild(btn);
+            });
+            if (items.length) altWrap.classList.add('show');
+          } catch (err) {
+            genStatus.textContent = '❌ Lỗi gợi ý 5 góc: ' + err.message;
+          } finally {
+            altBtn.disabled = false;
+            altBtn.textContent = '✨ 5 góc';
+          }
+        });
+      }
 
       // Chọn nhanh giờ cho RIÊNG video này
       const schedInput = row.querySelector('.vr-schedule');
@@ -824,6 +939,7 @@
         if (titleInput && !titleInput.value.trim()) {
           titleInput.value = r.title || '';
           titleInput.dispatchEvent(new Event('input'));
+          if (r.title_score != null) updateScoreBadge(row, r.title_score);
         }
       });
 
