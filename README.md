@@ -1,6 +1,14 @@
 # KINO STUDIO — YouTube Uploader & AI Title Studio
 
+![KINO STUDIO — Giao diện Sáng (Warm Paper) & Tối (Obsidian Edit Suite)](docs/images/kino-studio-banner.jpg)
+
 Ứng dụng web chạy **local trên máy cá nhân** giúp đăng hàng loạt video **YouTube Shorts / Long**, lọc chỉ giữ Short, tạo **tiêu đề viral đa ngôn ngữ bằng API AI miễn phí**, quản lý & xóa video trực tiếp trên kênh và chuyển đổi nhiều tài khoản YouTube chỉ bằng **1 click**.
+
+---
+
+## Quy trình hoạt động 4 bước
+
+![KINO STUDIO — Quy trình tự động 4 bước](docs/images/kino-studio-workflow.jpg)
 
 ---
 
