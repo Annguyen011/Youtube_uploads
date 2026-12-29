@@ -47,7 +47,7 @@
         <li>Application type = <strong>Desktop app</strong> → Tạo.</li>
         <li>Vào OAuth consent screen: đăng ký External, thêm scope <code>youtube.upload</code>,
           thêm email của bạn vào <em>Test users</em>, và thêm redirect URI
-          <code>http://localhost:5000/oauth2callback</code>.</li>
+          <code>{{ request.url_root.rstrip('/') }}/oauth2callback</code>.</li>
         <li>Tải file JSON tên <code>client_secrets.json</code> xuống.</li>
       </ol>
     </div>

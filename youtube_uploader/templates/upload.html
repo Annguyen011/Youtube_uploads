@@ -32,6 +32,7 @@
     </div>
     {% endif %}
     <div class="section-title"><span class="step-dot">1</span> Chọn video</div>
+    {% if not cloud_mode %}
     <div class="tip-box" style="margin:0 0 14px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
         <strong>📂 Chọn thư mục trực tiếp trên máy <span class="badge badge-done" style="margin-left:4px;">Khuyên dùng • Xóa thật file gốc</span></strong>
@@ -47,8 +48,9 @@
       </small>
       <div id="local-folder-badge" class="small" style="margin-top:6px;display:none;font-weight:600;"></div>
     </div>
+    {% endif %}
     <div class="form-group">
-      <label for="video">Hoặc chọn file thủ công qua trình duyệt <span class="muted small">(trình duyệt chỉ gửi bản sao, không thể xóa file gốc trên máy)</span></label>
+      <label for="video">{% if cloud_mode %}Chọn 1 hoặc nhiều video từ máy của bạn{% else %}Hoặc chọn file thủ công qua trình duyệt <span class="muted small">(trình duyệt chỉ gửi bản sao, không thể xóa file gốc trên máy)</span>{% endif %}</label>
       <input type="file" id="video" name="video" accept="video/*" multiple>
       <small class="muted">Giữ Ctrl (Windows) hoặc ⌘ (Mac) để chọn nhiều file. Hỗ trợ: mp4, mov, avi, mkv, webm, flv, wmv.</small>
     </div>

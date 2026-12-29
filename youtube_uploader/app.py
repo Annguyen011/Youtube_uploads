@@ -54,15 +54,26 @@ def optimize_http_response(response):
     return response
 
 
+def is_cloud_mode() -> bool:
+    """True khi app đang chạy public trên cloud (Render/Railway/Docker với PORT)."""
+    return bool(
+        os.environ.get("RENDER")
+        or os.environ.get("RAILWAY_ENVIRONMENT")
+        or os.environ.get("PUBLIC_MODE") in ("1", "true", "yes")
+    )
+
+
 @app.context_processor
 def inject_globals():
     """Cung cấp biến chung cho mọi template."""
     import yt_upload as yt
     saved_accounts, active_account_id = yt.list_saved_accounts()
     active_account = next((a for a in saved_accounts if a.get("active")), None)
+    cloud = is_cloud_mode()
     return {
         "yt_upload": yt,
-        "disconnect_available": "disconnect" in app.view_functions,
+        "cloud_mode": cloud,
+        "disconnect_available": (not cloud) and ("disconnect" in app.view_functions),
         "saved_accounts": saved_accounts,
         "active_account_id": active_account_id,
         "active_account": active_account,
@@ -382,7 +393,9 @@ def account_remove(account_id: str):
 
 @app.route("/disconnect", methods=["POST"])
 def disconnect():
-    """Dừng toàn bộ ứng dụng để server không tiếp tục chạy ngầm."""
+    """Dừng toàn bộ ứng dụng để server không tiếp tục chạy ngầm (chỉ dùng khi chạy local)."""
+    if is_cloud_mode():
+        return jsonify({"error": "Không hỗ trợ tắt server ở chế độ web online."}), 403
     def stop_server():
         os.kill(os.getpid(), signal.SIGTERM)
 
@@ -966,7 +979,9 @@ def analyze_batch():
 
 @app.route("/api/local-folder/pick", methods=["POST"])
 def api_local_folder_pick():
-    """Mở hộp thoại chọn thư mục gốc của hệ điều hành (zenity / osascript)."""
+    """Mở hộp thoại chọn thư mục gốc của hệ điều hành (chỉ khả dụng khi chạy local)."""
+    if is_cloud_mode():
+        return jsonify({"ok": False, "error": "Chế độ chọn thư mục máy chỉ hỗ trợ khi chạy local."}), 403
     folder = ""
     try:
         if shutil.which("zenity"):
@@ -1006,6 +1021,8 @@ def api_local_folder_pick():
 @app.route("/api/local-folder/scan", methods=["POST"])
 def api_local_folder_scan():
     """Quét trực tiếp các video trong thư mục trên máy (zero-copy, siêu nhanh)."""
+    if is_cloud_mode():
+        return jsonify({"ok": False, "error": "Chế độ quét thư mục máy chỉ hỗ trợ khi chạy local."}), 403
     payload = request.get_json(silent=True) or request.form
     folder = os.path.expanduser((payload.get("folder") or "").strip())
     if not folder or not os.path.isdir(folder):
