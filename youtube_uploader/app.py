@@ -70,9 +70,14 @@ def inject_globals():
     saved_accounts, active_account_id = yt.list_saved_accounts()
     active_account = next((a for a in saved_accounts if a.get("active")), None)
     cloud = is_cloud_mode()
+    try:
+        css_v = int(os.path.getmtime(os.path.join(config.BASE_DIR, "static", "style.css")))
+    except OSError:
+        css_v = 1
     return {
         "yt_upload": yt,
         "cloud_mode": cloud,
+        "css_version": css_v,
         "disconnect_available": (not cloud) and ("disconnect" in app.view_functions),
         "saved_accounts": saved_accounts,
         "active_account_id": active_account_id,

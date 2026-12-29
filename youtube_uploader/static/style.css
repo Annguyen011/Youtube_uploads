@@ -2557,11 +2557,25 @@ main.container {
   box-shadow: var(--shadow-sm);
 }
 .studio-mini-btn {
-  padding: 6px 11px;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
   border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text) !important;
   font-size: 12.5px;
   font-weight: 600;
-  text-decoration: none;
+  text-decoration: none !important;
+  white-space: nowrap;
+}
+.studio-mini-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+}
+.studio-brand,
+.studio-brand:hover {
+  text-decoration: none !important;
 }
 
 /* AI Title Studio Panel Header & Language Pills */
