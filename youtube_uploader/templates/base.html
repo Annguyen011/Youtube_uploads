@@ -20,82 +20,96 @@
 </head>
 <body>
   <div id="top-progress" aria-hidden="true"></div>
-  <nav class="navbar">
-    <a class="brand" href="{{ url_for('index') }}">
-      <span class="brand-mark" aria-hidden="true"></span>
-      <span>KINO</span>
-      <span class="brand-tag">STUDIO</span>
-    </a>
-    <div class="nav-links">
-      <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' }}">Trang chủ</a>
-      <a href="{{ url_for('setup') }}" class="{{ 'active' if request.endpoint == 'setup' }}">Thiết lập & AI</a>
-      {% if yt_upload and yt_upload.is_authenticated() %}
-        <a href="{{ url_for('upload') }}" class="{{ 'active' if request.endpoint == 'upload' }}">Upload video</a>
-        <a href="{{ url_for('channel_videos_page') }}" class="{{ 'active' if request.endpoint in ('channel_videos_page', 'channel_video_delete', 'channel_videos_delete_selected') }}">Video của tôi</a>
-        <a href="{{ url_for('progress_list') }}" class="{{ 'active' if request.endpoint in ('progress_list', 'batch_detail') }}">Tiến trình</a>
-        <a href="{{ url_for('jobs_list') }}" class="{{ 'active' if request.endpoint == 'jobs_list' }}">Lịch upload</a>
-      {% endif %}
-      {% if saved_accounts or (yt_upload and yt_upload.is_authenticated()) %}
-        <div class="account-menu" id="account-menu">
-          <button type="button" class="account-trigger" id="account-trigger" aria-expanded="false" aria-haspopup="true">
-            <span>👤</span>
-            <span class="account-trigger-label">
-              {% if active_account %}{{ active_account.title }}{% else %}Chọn tài khoản{% endif %}
-            </span>
-            <span class="account-caret">▾</span>
-          </button>
-          <div class="account-dropdown" id="account-dropdown" role="menu">
-            <div class="account-dropdown-head">Tài khoản đã nhớ</div>
-            {% if saved_accounts %}
-              {% for acc in saved_accounts %}
-              <div class="account-item {{ 'active' if acc.active }}">
-                {% if acc.active %}
-                  <div class="account-item-main">
-                    <span class="account-dot"></span>
-                    <div class="account-item-text">
-                      <strong>{{ acc.title }}</strong>
-                      <small>Đang dùng</small>
-                    </div>
-                  </div>
-                {% else %}
-                  <form method="post" action="{{ url_for('account_switch', account_id=acc.id) }}" class="account-switch-form">
-                    <button type="submit" class="account-switch-btn">
-                      <span class="account-dot idle"></span>
-                      <span class="account-item-text">
-                        <strong>{{ acc.title }}</strong>
-                        <small>Chuyển nhanh</small>
-                      </span>
-                    </button>
-                  </form>
-                  <form method="post" action="{{ url_for('account_remove', account_id=acc.id) }}"
-                        onsubmit="return confirm('Xóa tài khoản {{ acc.title }} khỏi danh sách ghi nhớ?');">
-                    <button type="submit" class="account-remove-btn" title="Quên tài khoản này">✕</button>
-                  </form>
-                {% endif %}
-              </div>
-              {% endfor %}
-            {% else %}
-              <div class="account-empty">Chưa có tài khoản nào được lưu.</div>
-            {% endif %}
-            <div class="account-divider"></div>
-            <a class="account-add-btn" href="{{ url_for('login_start', switch=1) }}">
-              ➕ Chọn / thêm tài khoản khác
-            </a>
-          </div>
+  <header class="studio-header">
+    <div class="studio-top">
+      <a class="studio-brand" href="{{ url_for('index') }}">
+        <div class="studio-brand-row">
+          <span class="studio-brand-name">KINO STUDIO</span>
+          <span class="studio-rec"><span class="brand-mark" aria-hidden="true"></span>REC</span>
         </div>
-      {% endif %}
-      {% if yt_upload and yt_upload.is_authenticated() %}
-        <a href="{{ url_for('logout') }}" class="nav-subtle">Đăng xuất</a>
-      {% endif %}
-      {% if disconnect_available %}
-        <form method="post" action="{{ url_for('disconnect') }}" class="disconnect-form"
-              onsubmit="return confirm('Ngắt kết nối và dừng ứng dụng?');">
-          <button type="submit" class="disconnect-btn">Tắt app</button>
-        </form>
-      {% endif %}
-      <button type="button" class="theme-toggle" id="theme-toggle" title="Chuyển giao diện sáng / tối" aria-label="Chuyển giao diện sáng / tối">🌙</button>
+        <span class="studio-brand-sub">YouTube Uploader &amp; AI Title Studio</span>
+      </a>
+
+      <div class="studio-telemetry">
+        <div class="studio-clock-pill" title="Trạng thái kết nối & đồng hồ studio">
+          <span class="st-dot {{ 'live' if yt_upload and yt_upload.is_authenticated() }}"></span>
+          <span class="st-status">{{ 'CONNECTED' if yt_upload and yt_upload.is_authenticated() else 'STANDBY' }}</span>
+          <span class="st-time" id="studio-clock">00:00:00</span>
+          <span class="st-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+        {% if saved_accounts or (yt_upload and yt_upload.is_authenticated()) %}
+          <div class="account-menu" id="account-menu">
+            <button type="button" class="account-trigger" id="account-trigger" aria-expanded="false" aria-haspopup="true">
+              <span>👤</span>
+              <span class="account-trigger-label">
+                {% if active_account %}{{ active_account.title }}{% else %}Chọn tài khoản{% endif %}
+              </span>
+              <span class="account-caret">▾</span>
+            </button>
+            <div class="account-dropdown" id="account-dropdown" role="menu">
+              <div class="account-dropdown-head">Tài khoản đã nhớ</div>
+              {% if saved_accounts %}
+                {% for acc in saved_accounts %}
+                <div class="account-item {{ 'active' if acc.active }}">
+                  {% if acc.active %}
+                    <div class="account-item-main">
+                      <span class="account-dot"></span>
+                      <div class="account-item-text">
+                        <strong>{{ acc.title }}</strong>
+                        <small>Đang dùng</small>
+                      </div>
+                    </div>
+                  {% else %}
+                    <form method="post" action="{{ url_for('account_switch', account_id=acc.id) }}" class="account-switch-form">
+                      <button type="submit" class="account-switch-btn">
+                        <span class="account-dot idle"></span>
+                        <span class="account-item-text">
+                          <strong>{{ acc.title }}</strong>
+                          <small>Chuyển nhanh</small>
+                        </span>
+                      </button>
+                    </form>
+                    <form method="post" action="{{ url_for('account_remove', account_id=acc.id) }}"
+                          onsubmit="return confirm('Xóa tài khoản {{ acc.title }} khỏi danh sách ghi nhớ?');">
+                      <button type="submit" class="account-remove-btn" title="Quên tài khoản này">✕</button>
+                    </form>
+                  {% endif %}
+                </div>
+                {% endfor %}
+              {% else %}
+                <div class="account-empty">Chưa có tài khoản nào được lưu.</div>
+              {% endif %}
+              <div class="account-divider"></div>
+              <a class="account-add-btn" href="{{ url_for('login_start', switch=1) }}">
+                ➕ Chọn / thêm tài khoản khác
+              </a>
+            </div>
+          </div>
+        {% endif %}
+        {% if yt_upload and yt_upload.is_authenticated() %}
+          <a href="{{ url_for('logout') }}" class="nav-subtle studio-mini-btn">Đăng xuất</a>
+        {% endif %}
+        {% if disconnect_available %}
+          <form method="post" action="{{ url_for('disconnect') }}" class="disconnect-form"
+                onsubmit="return confirm('Ngắt kết nối và dừng ứng dụng?');">
+            <button type="submit" class="disconnect-btn">Tắt app</button>
+          </form>
+        {% endif %}
+        <button type="button" class="theme-toggle" id="theme-toggle" title="Chuyển giao diện sáng / tối" aria-label="Chuyển giao diện sáng / tối">🌙</button>
+      </div>
     </div>
-  </nav>
+
+    <nav class="studio-tabs nav-links" aria-label="Điều hướng chính">
+      <a href="{{ url_for('index') }}" class="{{ 'active' if request.endpoint == 'index' }}">OVERVIEW</a>
+      {% if yt_upload and yt_upload.is_authenticated() %}
+        <a href="{{ url_for('upload') }}" class="{{ 'active' if request.endpoint == 'upload' }}">UPLOADER</a>
+        <a href="{{ url_for('channel_videos_page') }}" class="{{ 'active' if request.endpoint in ('channel_videos_page', 'channel_video_delete', 'channel_videos_delete_selected') }}">VIDEOS</a>
+        <a href="{{ url_for('progress_list') }}" class="{{ 'active' if request.endpoint in ('progress_list', 'batch_detail') }}">PROGRESS</a>
+        <a href="{{ url_for('jobs_list') }}" class="{{ 'active' if request.endpoint == 'jobs_list' }}">SCHEDULE</a>
+      {% endif %}
+      <a href="{{ url_for('setup') }}#ai-hub" class="{{ 'active' if request.endpoint == 'setup' }}">TITLE STUDIO &amp; SETTINGS</a>
+    </nav>
+  </header>
 
   <main class="container">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -176,6 +190,18 @@
       window.addEventListener('pageshow', () => {
         if (bar) bar.classList.remove('loading');
       });
+    })();
+    // Đồng hồ timecode live giống studio dựng phim
+    (function () {
+      const el = document.getElementById('studio-clock');
+      if (!el) return;
+      function tick() {
+        const d = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        el.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+      tick();
+      setInterval(tick, 1000);
     })();
   </script>
 </body>

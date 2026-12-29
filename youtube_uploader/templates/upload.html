@@ -64,7 +64,21 @@
       <small class="muted">Video không đúng loại sẽ bị bỏ qua, không upload và không xóa tệp tạm.</small>
     </div>
 
-    <div class="ai-box">
+    <div class="ai-box studio-panel">
+      <div class="studio-panel-head">
+        <div class="studio-panel-title">
+          <span>AI TITLE STUDIO</span>
+          <span class="studio-ctr-pill">CTR 96</span>
+          <span class="muted small">AUTO-GENRE ENGINE</span>
+        </div>
+        <div class="studio-lang-pills" id="studio-lang-pills">
+          <button type="button" class="lang-pill" data-lang="vi">VI</button>
+          <button type="button" class="lang-pill" data-lang="en">EN</button>
+          <button type="button" class="lang-pill" data-lang="ja">JA</button>
+          <button type="button" class="lang-pill" data-lang="ko">KO</button>
+          <button type="button" class="lang-pill" data-lang="es">ES</button>
+        </div>
+      </div>
       <div class="ai-actions">
         <button type="button" id="btn-probe" class="btn btn-secondary" disabled>🔍 Kiểm tra Short/Long</button>
         <button type="button" id="btn-keep-short" class="btn btn-secondary" disabled>📱 Chỉ giữ Short (bỏ Long)</button>
@@ -122,6 +136,14 @@
       </div>
     </div>
 
+    <div id="shorts-strip-wrap" class="shorts-strip-wrap" style="display:none;">
+      <div class="shorts-strip-head">
+        <span>YOUTUBE SHORTS QUEUE</span>
+        <span class="muted small" id="shorts-strip-meta">9:16 VERTICAL • READY</span>
+      </div>
+      <div id="shorts-strip" class="shorts-strip"></div>
+      <div class="shorts-rail"><span id="shorts-rail-fill" style="width:100%"></span></div>
+    </div>
     <div id="select-all-bar" style="display:none;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0 8px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);">
       <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;font-size:13.5px;margin:0;">
         <input type="checkbox" id="select-all-upload" checked>
@@ -270,6 +292,68 @@
   const btnGen = document.getElementById('btn-gen-all');
   const btnAutoSched = document.getElementById('btn-autosched');
   const titleLangInput = document.getElementById('title-language');
+  const langPills = Array.from(document.querySelectorAll('#studio-lang-pills .lang-pill'));
+  const shortsStripWrap = document.getElementById('shorts-strip-wrap');
+  const shortsStrip = document.getElementById('shorts-strip');
+  const shortsStripMeta = document.getElementById('shorts-strip-meta');
+  let previewObjectUrls = [];
+
+  function syncLangPills() {
+    if (!titleLangInput) return;
+    langPills.forEach(p => p.classList.toggle('active', p.dataset.lang === titleLangInput.value));
+  }
+  langPills.forEach(p => {
+    p.addEventListener('click', () => {
+      if (!titleLangInput) return;
+      titleLangInput.value = p.dataset.lang;
+      titleLangInput.dispatchEvent(new Event('change'));
+      syncLangPills();
+    });
+  });
+  if (titleLangInput) {
+    titleLangInput.addEventListener('change', syncLangPills);
+    syncLangPills();
+  }
+
+  function renderShortsStrip(entries) {
+    if (!shortsStripWrap || !shortsStrip) return;
+    previewObjectUrls.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) {} });
+    previewObjectUrls = [];
+    shortsStrip.innerHTML = '';
+    if (!entries.length) {
+      shortsStripWrap.style.display = 'none';
+      return;
+    }
+    shortsStripWrap.style.display = 'block';
+    if (shortsStripMeta) {
+      shortsStripMeta.textContent = `${entries.length} VIDEO${entries.length > 1 ? 'S' : ''} • 9:16 VERTICAL QUEUE`;
+    }
+    entries.slice(0, 12).forEach(entry => {
+      const card = document.createElement('div');
+      card.className = 'shorts-thumb';
+      card.title = entry.name;
+      if (entry.file) {
+        const url = URL.createObjectURL(entry.file);
+        previewObjectUrls.push(url);
+        const vid = document.createElement('video');
+        vid.src = url + '#t=0.5';
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.preload = 'metadata';
+        card.appendChild(vid);
+      } else {
+        const ph = document.createElement('div');
+        ph.className = 'shorts-thumb-ph';
+        ph.textContent = (entry.local && entry.local.kind === 'long') ? '16:9' : '9:16';
+        card.appendChild(ph);
+      }
+      const label = document.createElement('span');
+      label.className = 'shorts-thumb-time';
+      label.textContent = (entry.local && entry.local.duration_text) ? entry.local.duration_text : 'VIDEO';
+      card.appendChild(label);
+      shortsStrip.appendChild(card);
+    });
+  }
   const autoGenOnSelect = document.getElementById('auto-gen-on-select');
   const btnPickFolder = document.getElementById('btn-pick-folder');
   const btnScanFolder = document.getElementById('btn-scan-folder');
@@ -712,6 +796,7 @@
       }
     });
     const hasFiles = entries.length > 0;
+    renderShortsStrip(entries);
     if (hasFiles && restoreNote) restoreNote.style.display = 'none';
     if (selectAllBar) selectAllBar.style.display = hasFiles ? 'flex' : 'none';
     btnProbe.disabled = !hasFiles || isLocalMode();
