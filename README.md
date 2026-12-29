@@ -1,15 +1,13 @@
 # KINO STUDIO — YouTube Uploader & AI Title Studio
 
 <p align="left">
-  <a href="http://localhost:5000"><img src="https://img.shields.io/badge/▶_Mở_Web_Local-localhost:5000-D92D20?style=for-the-badge" alt="Mở Web Local"></a>
-  <a href="https://render.com/deploy?repo=https://github.com/Annguyen011/Youtube_uploads"><img src="https://img.shields.io/badge/☁_Deploy_Web_Online_Miễn_Phí-Render-18181B?style=for-the-badge" alt="Deploy to Render"></a>
-  <a href="https://codespaces.new/Annguyen011/Youtube_uploads"><img src="https://img.shields.io/badge/⚡_Chạy_Ngay_Trên_Trình_Duyệt-GitHub_Codespaces-16A34A?style=for-the-badge" alt="Open in GitHub Codespaces"></a>
+  <a href="https://kino-studio-youtube-uploader.onrender.com"><img src="https://img.shields.io/badge/🌐_Mở_Web_App_Online-kino--studio.onrender.com-D92D20?style=for-the-badge" alt="Mở Web App Online"></a>
+  <a href="http://localhost:5000"><img src="https://img.shields.io/badge/▶_Chạy_Local-localhost:5000-18181B?style=for-the-badge" alt="Mở Web Local"></a>
+  <a href="https://render.com/deploy?repo=https://github.com/Annguyen011/Youtube_uploads"><img src="https://img.shields.io/badge/☁_Deploy_Bản_Riêng-Render-16A34A?style=for-the-badge" alt="Deploy to Render"></a>
 </p>
 
-> **Mở nhanh Web App**:
-> - **Đã chạy `./start.sh` trên máy**: Bấm thẳng **[http://localhost:5000](http://localhost:5000)** *(khuyên dùng — có đủ chế độ chọn thư mục gốc, xóa thẳng file video gốc & nhanh gấp 10×)*.
-> - **Muốn có link web online mở mọi nơi**: Bấm nút **Deploy Web Online Miễn Phí (Render)** ở trên (đã cấu hình sẵn `Dockerfile` + `render.yaml` kèm `ffmpeg` & Waitress), sau khi deploy xong nhớ thêm Redirect URI `https://<ten-app>.onrender.com/oauth2callback` vào Google Cloud Console.
-> - **Chạy ngay trên trình duyệt không cần cài gì**: Bấm **Open in GitHub Codespaces** → chạy `./run.sh` trong terminal là mở web ngay.
+> **Mở ngay không cần cài đặt**: 👉 **[https://kino-studio-youtube-uploader.onrender.com](https://kino-studio-youtube-uploader.onrender.com)**
+> *(Lưu ý: gói Render miễn phí có thể mất ~20–30 giây để khởi động lại nếu lâu không có người truy cập. Nếu muốn dùng chế độ chọn thư mục trực tiếp trên máy & xóa thẳng file gốc, hãy chạy local bằng `./start.sh`.)*
 
 ![KINO STUDIO — Giao diện Sáng (Warm Paper) & Tối (Obsidian Edit Suite)](docs/images/kino-studio-banner.jpg)
 
