@@ -6,65 +6,87 @@
   <a href="https://render.com/deploy?repo=https://github.com/Annguyen011/Youtube_uploads"><img src="https://img.shields.io/badge/☁_Deploy_Bản_Riêng-Render-16A34A?style=for-the-badge" alt="Deploy to Render"></a>
 </p>
 
-> **Mở ngay không cần cài đặt**: 👉 **[https://kino-studio-youtube-uploader.onrender.com](https://kino-studio-youtube-uploader.onrender.com)**
-> *(Lưu ý: gói Render miễn phí có thể mất ~20–30 giây để khởi động lại nếu lâu không có người truy cập. Nếu muốn dùng chế độ chọn thư mục trực tiếp trên máy & xóa thẳng file gốc, hãy chạy local bằng `./start.sh`.)*
+> **Dùng ngay không cần cài đặt**: 👉 **[https://kino-studio-youtube-uploader.onrender.com](https://kino-studio-youtube-uploader.onrender.com)**
+> *(Gói Render miễn phí tự ngủ sau 15 phút không truy cập và thức dậy trong ~20–30 giây. Nếu muốn dùng chế độ **chọn thư mục gốc trên máy & xóa thẳng file gốc**, hãy chạy local bằng `./start.sh`.)*
 
-![KINO STUDIO — Giao diện Sáng (Warm Paper) & Tối (Obsidian Edit Suite)](docs/images/kino-studio-banner.jpg)
+![KINO STUDIO — Giao diện Sáng (Warm Paper) & Tối (Dimmed Slate)](docs/images/kino-studio-banner.jpg)
 
-Ứng dụng web chạy **local trên máy cá nhân** giúp đăng hàng loạt video **YouTube Shorts / Long**, lọc chỉ giữ Short, tạo **tiêu đề viral đa ngôn ngữ bằng API AI miễn phí**, quản lý & xóa video trực tiếp trên kênh và chuyển đổi nhiều tài khoản YouTube chỉ bằng **1 click**.
+**KINO STUDIO** là ứng dụng web dành cho nhà sáng tạo YouTube giúp **đăng hàng loạt Shorts & Video dài**, tự lọc bỏ video Long, **nghe âm thanh + xem khung hình để tạo tiêu đề viral đa ngôn ngữ bằng API AI miễn phí**, tự tạo hoặc tải ảnh bìa (Thumbnail), **lên lịch theo Lịch đăng hằng tuần & Biểu đồ nhiệt giờ vàng 7×24**, quản lý/xóa toàn bộ video trên kênh và chuyển đổi nhiều kênh YouTube chỉ bằng **1 click**.
 
 ---
 
-## Quy trình hoạt động 4 bước
+## Mục lục
+
+1. [Quy trình tự động 4 bước](#1-quy-trình-tự-động-4-bước)
+2. [AI tạo tiêu đề & Tự động tạo Thumbnail](#2-ai-tạo-tiêu-đề--tự-động-tạo-thumbnail)
+3. [Lịch đăng hằng tuần & Biểu đồ nhiệt giờ vàng 7×24](#3-lịch-đăng-hằng-tuần--biểu-đồ-nhiệt-giờ-vàng-724)
+4. [Cài đặt & Chạy nhanh (dưới 2 phút)](#4-cài-đặt--chạy-nhanh-dưới-2-phút)
+5. [Hướng dẫn thiết lập YouTube & AI miễn phí (chi tiết từng bước)](#5-hướng-dẫn-thiết-lập-youtube--ai-miễn-phí-chi-tiết-từng-bước)
+6. [Hướng dẫn sử dụng chế độ Cơ bản vs Nâng cao](#6-hướng-dẫn-sử-dụng-chế-độ-cơ-bản-vs-nâng-cao)
+7. [Cấu trúc dự án & Kiểm thử](#7-cấu-trúc-dự-án--kiểm-thử)
+
+---
+
+## 1. Quy trình tự động 4 bước
 
 ![KINO STUDIO — Quy trình tự động 4 bước](docs/images/kino-studio-workflow.jpg)
 
----
-
-## Tính năng nổi bật
-
-- **Upload hàng loạt tốc độ cao**: Đăng song song nhiều video cùng lúc (`Resumable Upload` 16 MB/chunk, tự thử lại khi gặp lỗi mạng tạm thời), đặt lịch YouTube hoặc lập lịch cục bộ theo 4 khung giờ vàng (`07:00`, `11:00`, `17:00`, `21:00`).
-- **Lọc chỉ đăng Short (bỏ video Long)**: Kiểm tra định dạng bằng `ffprobe`, loại nhanh video Long ngay trên trình duyệt hoặc tự bỏ qua khi đăng.
-- **Tự xóa file tạm kèm thanh tiến trình riêng**: Sau khi upload đạt `100%`, tự xóa từng file tạm đã đăng thành công và hiển thị thanh loading dọn file rõ ràng.
-- **AI tạo tiêu đề thông minh, đa ngôn ngữ (API miễn phí)**:
-  - Hỗ trợ **Google Gemini** *(khuyên dùng — miễn phí & xem trực tiếp khung hình video)*, **Groq**, **OpenRouter**, **GitHub Models**, DeepSeek, OpenAI và chế độ Heuristic offline.
-  - Tự nhận diện thể loại video, đọc thêm metadata nhúng trong file MP4/MOV/MKV, chạy đa luồng song song, **tự bỏ qua các video đã ghi tiêu đề thủ công**.
-  - Chấm điểm sức hút **CTR (0–100)** trực tiếp trên từng ô tiêu đề, nút **`✨ 5 góc`** để chọn nhanh 5 phương án tiêu đề cho riêng từng video, kèm gợi ý từ khóa & hashtag tăng đề xuất.
-  - Tích hợp **LRU Cache + Exponential Backoff** giúp phản hồi nhanh và tránh lỗi giới hạn tốc độ.
-- **Nhớ nhiều tài khoản & chuyển nhanh 1 click**: Đăng nhập 1 chạm, tự ghi nhớ nhiều kênh YouTube để chuyển qua lại ngay trên thanh menu mà không cần đăng nhập lại.
-- **Quản lý & xóa đầy đủ toàn bộ video trên YouTube**: Tải toàn bộ danh sách video của kênh kèm ảnh thu nhỏ, lượt xem, tìm kiếm nhanh, lọc trạng thái (**Đã đăng / Đã đặt lịch / Riêng tư**), xóa lẻ hoặc xóa hàng loạt, và dọn file tạm dư thừa trong `uploads/`.
-- **Giao diện KINO STUDIO (Sáng / Tối)**: Thiết kế sắc nét tối ưu tiếng Việt (`Be Vietnam Pro` + `JetBrains Mono`), hỗ trợ **Warm Paper** (sáng) và **Obsidian Edit Suite** (tối).
+- **Bước 01 — Chọn video & Lọc Short/Long**: Hỗ trợ kéo-thả file trên trình duyệt hoặc **Chọn thư mục trực tiếp trên máy** (zero-copy nhanh gấp 10×, hiện ảnh cảnh đầu của từng video, tự phân biệt Short dọc `9:16` và Long ngang `16:9`, nút lọc bỏ video Long và bỏ video đã đăng).
+- **Bước 02 — Tạo tiêu đề AI đa luồng & Gắn Thumbnail**: Chạy song song đa luồng, tự bỏ qua video đã ghi tiêu đề tay, hỗ trợ nạp tùy chọn `titles.txt`, `manifest_finish.json` và ảnh `*_thumb.png` sẵn trong thư mục.
+- **Bước 03 — Upload song song & Lập lịch thông minh**: Upload đa luồng (`Resumable Upload` 16 MB/chunk, tự thử lại khi lỗi mạng tạm), tiến trình realtime qua **Server-Sent Events (SSE)** kèm tên lửa bay ngang có lửa & khói.
+- **Bước 04 — Tự xóa file đã đăng & Quản lý đa kênh**: Tự động xóa từng file ngay khi đăng xong kèm thanh tiến trình dọn file riêng; hỗ trợ nhớ nhiều kênh YouTube để chuyển nhanh 1 click trên thanh header.
 
 ---
 
-## Yêu cầu hệ thống
+## 2. AI tạo tiêu đề & Tự động tạo Thumbnail
 
+![KINO STUDIO — AI Title Audio+Vision & Auto Thumbnail Engine](docs/images/kino-studio-ai-thumb.jpg)
+
+- **Nghe âm thanh + Xem 5 khung hình (Google Gemini)**: Trích âm thanh mono nén nhẹ (~150 KB) + khung hình trong bộ nhớ để Gemini hiểu trọn vẹn lời thoại, cốt truyện và cú twist thật sự trong video.
+- **Bộ chọn phong cách tiêu đề ngay trên trang Upload**:
+  - `🤖 Tự động` (AI tự nhận diện thể loại video)
+  - `🏕️ Sinh tồn / Thử thách 100 ngày` (tối ưu cho dòng 100 Days Survival)
+  - `🧠 Tâm lý học & Sức khỏe`, `💡 Mẹo vặt / Kiến thức`, `🎭 Kể chuyện / Drama`, `📈 Tài chính / Công nghệ`, hoặc `⚙️ Prompt tùy chỉnh`.
+- **Đa ngôn ngữ bản xứ (17 ngôn ngữ)**: Tiếng Việt, English, 日本語, 한국어, 中文, Español, Français, Deutsch… kèm **huy hiệu chấm điểm CTR (0–100)**, nút **`✨ 5 góc`** trên từng video và gợi ý từ khóa/hashtag tăng đề xuất.
+- **3 chế độ Thumbnail**: Mặc định YouTube • **Tải lên ảnh tự làm** (chung hoặc riêng từng video) • **Tự động tạo ảnh `1280×720`** từ khung hình sắc nét nhất + badge góc trên (`100 NGÀY`, `SINH TỒN`…) + chữ tiếng Việt viền đậm, có nút xem trước ngay trước khi đăng.
+
+---
+
+## 3. Lịch đăng hằng tuần & Biểu đồ nhiệt giờ vàng 7×24
+
+![KINO STUDIO — Lịch đăng hằng tuần & Biểu đồ nhiệt giờ vàng 7x24](docs/images/kino-studio-schedule.jpg)
+
+- **Lịch đăng hằng tuần (Tách riêng Shorts & Video dài)**:
+  - Mặc định theo lịch tăng trưởng chuẩn **4 video/tuần** (**T2** `19:00` Shorts • **T4** `19:30` Shorts • **T6** `19:00` Shorts • **CN** `10:00` Video dài), hiển thị thống kê tháng (`4 Dài • 12 Shorts • 16 Tổng`).
+  - Bấm vào từng ngày để xoay vòng `Shorts → Dài → Nghỉ` và sửa giờ trực tiếp; chọn mốc bắt đầu (**Tuần này**, **Tuần sau**, **+2/3 tuần**, **Từ ngày bất kỳ**, **Sau video đã đăng**, **Sau video đã đặt lịch**).
+- **Biểu đồ nhiệt 7×24 người xem hoạt động**:
+  - Hiển thị mức độ đông người xem theo 7 ngày × 24 giờ (kết hợp dữ liệu lượt xem thực tế của kênh bạn + giờ vàng theo múi giờ).
+  - Bấm **✨ Tự xếp vào giờ vàng đông nhất** hoặc chọn 1 video rồi **bấm trực tiếp vào bất kỳ ô giờ nào trên biểu đồ** để gán lịch ngay lập tức.
+
+---
+
+## 4. Cài đặt & Chạy nhanh (dưới 2 phút)
+
+### Yêu cầu hệ thống
 - **Python 3.10+**
-- **FFmpeg & FFprobe** (để kiểm tra Short/Long và trích khung hình cho Gemini)
+- **FFmpeg & FFprobe**:
   - Ubuntu / Debian: `sudo apt update && sudo apt install -y python3-venv ffmpeg`
   - Fedora: `sudo dnf install -y python3 ffmpeg`
   - Arch Linux: `sudo pacman -S python ffmpeg`
   - macOS: `brew install python ffmpeg`
-  - Windows: Cài [Python](https://www.python.org/downloads/) (nhớ tick *Add Python to PATH*) và [FFmpeg](https://www.gyan.dev/ffmpeg/builds/).
-
----
-
-## Cài đặt & Chạy nhanh (dưới 2 phút)
+  - Windows: Cài [Python](https://www.python.org/downloads/) *(tick Add Python to PATH)* và [FFmpeg](https://www.gyan.dev/ffmpeg/builds/).
 
 ### Linux / macOS
-
 ```bash
 git clone https://github.com/Annguyen011/Youtube_uploads.git
 cd Youtube_uploads
 chmod +x start.sh run.sh
 ./start.sh
 ```
-
-> `./start.sh` tự tạo môi trường ảo `.venv`, cài toàn bộ thư viện trong `requirements.txt`, khởi động server và tự mở trình duyệt tại **`http://localhost:5000`**.
-> Nếu muốn chạy trực tiếp trong terminal (xem log realtime): dùng `./run.sh`.
+> `./start.sh` tự tạo môi trường ảo `.venv`, cài thư viện (`Flask`, `Waitress`, `Pillow`, Google API), khởi động server **Waitress 16 luồng** và mở trình duyệt tại **`http://localhost:5000`**.
+> Nếu muốn chạy trực tiếp trong terminal để xem log: dùng `./run.sh`.
 
 ### Windows (PowerShell)
-
 ```powershell
 git clone https://github.com/Annguyen011/Youtube_uploads.git
 cd Youtube_uploads\youtube_uploader
@@ -73,60 +95,65 @@ python -m venv .venv
 pip install -r requirements.txt
 python app.py
 ```
-
-Sau đó mở trình duyệt tại **`http://localhost:5000`**.
+Mở trình duyệt tại **`http://localhost:5000`**.
 
 ---
 
-## Thiết lập ban đầu (chỉ làm 1 lần)
+## 5. Hướng dẫn thiết lập YouTube & AI miễn phí (chi tiết từng bước)
 
-### 1. Kết nối YouTube (1 lần duy nhất cho cả app)
+### Bước A — Kết nối YouTube (chỉ làm 1 lần duy nhất)
 1. Vào [Google Cloud Console](https://console.cloud.google.com/) → Tạo Project mới → Bật **YouTube Data API v3**.
-2. Vào **APIs & Services → OAuth consent screen** → Chọn **External** → Thêm email của bạn vào mục **Test users**.
-3. Vào **Credentials → Create Credentials → OAuth client ID** → Chọn **Desktop app** (hoặc Web application với Redirect URI `http://localhost:5000/oauth2callback`) → Tải file `client_secrets.json`.
-4. Mở `http://localhost:5000/setup` → Chọn file (hoặc dán nội dung) `client_secrets.json` → Bấm **Lưu**.
-5. Từ lần sau, bạn chỉ cần bấm **🔗 Đăng nhập bằng Google (1 chạm)** để thêm bao nhiêu kênh/tài khoản tùy thích.
+2. Vào **APIs & Services → OAuth consent screen** → Chọn **External** → Thêm email Gmail của bạn vào mục **Test users**.
+3. Vào **Credentials → Create Credentials → OAuth client ID** → Chọn **Desktop app** (hoặc Web application, thêm Redirect URI `http://localhost:5000/oauth2callback` và nếu dùng bản online thì thêm `https://<ten-app>.onrender.com/oauth2callback`) → Tải file `client_secrets.json`.
+4. Mở **`/setup`** → Chọn file (hoặc dán nội dung) `client_secrets.json` → Bấm **Lưu**.
+5. Từ lần sau, chỉ cần bấm **🔗 Đăng nhập bằng Google (1 chạm)** để thêm bao nhiêu kênh YouTube tùy thích (chuyển đổi giữa các kênh ngay trên thanh menu trên cùng).
 
-### 2. Gắn API AI miễn phí tạo tiêu đề viral
-Vào **Thiết lập & AI (`/setup#ai-hub`)**, chọn 1 trong các nguồn miễn phí sau, dán key và bấm **🔌 Kiểm tra API Key**:
+### Bước B — Gắn API AI miễn phí (khuyên dùng Google Gemini)
+Vào **TITLE STUDIO & SETTINGS (`/setup#ai-hub`)**, chọn 1 nhà cung cấp miễn phí, dán key và bấm **🔌 Kiểm tra API Key**:
 
-| Nhà cung cấp | Miễn phí | Xem khung hình video | Lấy API Key |
+| Nhà cung cấp | Miễn phí | Nghe audio & xem hình video | Link lấy API Key |
 |---|:---:|:---:|---|
-| **Google Gemini** *(Khuyên dùng)* | Có | Có (5 khung hình) | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
+| **Google Gemini** *(Khuyên dùng)* | Có | **Có (Audio + 5 khung hình)** | [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) |
 | **Groq** *(Siêu nhanh)* | Có | Không | [console.groq.com/keys](https://console.groq.com/keys) |
 | **OpenRouter** *(Nhiều model `:free`)* | Có | Không | [openrouter.ai/keys](https://openrouter.ai/keys) |
 | **GitHub Models** *(GPT-4o Mini)* | Có | Không | [github.com/settings/tokens](https://github.com/settings/tokens) |
 
 ---
 
-## Cấu trúc dự án
+## 6. Hướng dẫn sử dụng chế độ Cơ bản vs Nâng cao
+
+Ngay góc trên phải trang **UPLOADER (`/upload`)** có công tắc chuyển 2 chế độ (tự lưu lựa chọn):
+- **⚡ Cơ bản (Cho người mới)**: Gọn gàng đúng 3 bước: Chọn video → Tạo tiêu đề → Đăng ngay / Đặt lịch.
+- **🎛️ Nâng cao (Đầy đủ chuyên sâu)**: Mở toàn bộ **Lịch đăng hằng tuần**, **Biểu đồ nhiệt giờ vàng 7×24**, **Thumbnail tự làm / tự tạo**, **Phong cách AI (Sinh tồn 100 ngày, Tự động…)**, **Đa ngôn ngữ**, **Tags & Từ khóa tăng đề xuất**, **Nạp sẵn `titles.txt` / `manifest_finish.json` / `*_thumb.png`** và phím tắt **`Ctrl+K` / `⌘K`** mở bảng lệnh nhanh.
+
+---
+
+## 7. Cấu trúc dự án & Kiểm thử
 
 ```text
 .
 ├── start.sh                 # Khởi động nền & tự mở trình duyệt (Linux)
 ├── run.sh                   # Chạy trực tiếp trên terminal
-├── README.md
+├── Dockerfile               # Đóng gói Docker kèm Python 3.12 + FFmpeg + fonts-dejavu
+├── render.yaml              # Cấu hình Deploy 1-click miễn phí trên Render
+├── docs/images/             # Ảnh minh họa giao diện & quy trình
 └── youtube_uploader/
-    ├── app.py               # Flask web server, routes, gzip & API endpoints
-    ├── yt_upload.py         # OAuth đa tài khoản, upload 16MB/chunk, quản lý video
-    ├── ai_engine.py         # Engine AI đa ngôn ngữ, prompt Top 0.0001%, cache & chấm điểm CTR
-    ├── media_probe.py       # Phân loại Short/Long, đọc metadata & trích khung hình song song
-    ├── upload_manager.py    # Hàng đợi upload nền & tiến trình xóa file tạm
+    ├── app.py               # Flask + Waitress WSGI (16 threads), SSE, Gzip & APIs
+    ├── yt_upload.py         # OAuth đa kênh, upload 16MB/chunk, thumbnail & quản lý video
+    ├── ai_engine.py         # AI đa ngôn ngữ, Audio+Vision Gemini, phong cách 100 ngày, CTR score
+    ├── media_probe.py       # Probe Short/Long, trích audio/khung hình song song, Auto-Thumbnail
+    ├── upload_manager.py    # Hàng đợi upload nền & tiến trình xóa file gốc/tạm
     ├── scheduler.py         # Bộ lập lịch upload cục bộ
-    ├── templates/           # Giao diện HTML (KINO STUDIO)
-    ├── static/style.css     # Hệ thống giao diện Light/Dark
-    └── tests/               # Bộ unit test (unittest)
+    ├── templates/           # Giao diện KINO STUDIO (Warm Paper & Dimmed Dark)
+    ├── static/style.css     # Hệ thống giao diện + Lucian micro-UI suite
+    └── tests/               # 38 unit tests (unittest)
 ```
 
----
-
-## Chạy kiểm thử (Unit Tests)
-
+### Chạy kiểm thử
 ```bash
 cd youtube_uploader
 .venv/bin/python -m unittest discover -s tests -q
 ```
 
-## Bảo mật
-
-Toàn bộ dữ liệu nhạy cảm (`youtube_uploader/config/*.json`, `youtube_uploader/config/tokens/`, `youtube_uploader/jobs/*.json`, `youtube_uploader/uploads/`) đều đã được loại trừ trong `.gitignore` và **không bao giờ** bị đẩy lên GitHub.
+### Bảo mật
+Toàn bộ file nhạy cảm (`youtube_uploader/config/*.json`, `youtube_uploader/config/tokens/`, `youtube_uploader/jobs/*.json`, `youtube_uploader/uploads/`) đã được loại trừ trong `.gitignore` và **không bao giờ** đẩy lên GitHub.

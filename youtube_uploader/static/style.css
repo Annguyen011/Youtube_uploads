@@ -4045,3 +4045,27 @@ html[data-theme="dark"] .dropzone-icon {
   background: var(--card);
   border-color: var(--border-strong);
 }
+
+/* Fix high-specificity .form-group inputs & disabled date/select inputs in Dark Mode */
+html[data-theme="dark"] .form-group input[type="text"],
+html[data-theme="dark"] .form-group input[type="password"],
+html[data-theme="dark"] .form-group input[type="number"],
+html[data-theme="dark"] .form-group input[type="date"],
+html[data-theme="dark"] .form-group input[type="datetime-local"],
+html[data-theme="dark"] .form-group input[type="time"],
+html[data-theme="dark"] .form-group select,
+html[data-theme="dark"] .form-group textarea {
+  background: #191b22 !important;
+  border-color: var(--border-strong) !important;
+  color: #eceef3 !important;
+  color-scheme: dark;
+}
+html[data-theme="dark"] .form-group input:disabled,
+html[data-theme="dark"] .form-group select:disabled,
+html[data-theme="dark"] .form-group textarea:disabled {
+  background: #1b1e26 !important;
+  border-color: rgba(255, 255, 255, .08) !important;
+  color: #8890a0 !important;
+  opacity: 0.85;
+  cursor: not-allowed;
+}
