@@ -1104,6 +1104,58 @@ def api_local_folder_scan():
     return jsonify({"ok": True, "folder": os.path.abspath(folder), "files": items})
 
 
+_LOCAL_THUMB_CACHE = {}
+_LOCAL_THUMB_LOCK = threading.Lock()
+
+
+@app.route("/api/local-folder/thumb")
+def api_local_folder_thumb():
+    """Trả về ảnh JPEG cảnh đầu của video trong thư mục máy để nhận diện nhanh."""
+    if is_cloud_mode():
+        return jsonify({"ok": False, "error": "Chỉ hỗ trợ khi chạy local."}), 403
+    path = (request.args.get("path") or "").strip()
+    if not path or not os.path.isfile(path) or not allowed_file(os.path.basename(path)):
+        return jsonify({"ok": False, "error": "Không tìm thấy video."}), 404
+
+    try:
+        st = os.stat(path)
+        ckey = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    except OSError:
+        return jsonify({"ok": False, "error": "Không đọc được file."}), 404
+
+    with _LOCAL_THUMB_LOCK:
+        cached = _LOCAL_THUMB_CACHE.get(ckey)
+    if cached:
+        return Response(cached, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return jsonify({"ok": False, "error": "Thiếu ffmpeg."}), 500
+
+    probe = media_probe.probe_video(path)
+    dur = probe.get("duration") or 0
+    seek = min(3.0, max(0.5, dur * 0.05)) if dur > 0 else 0.5
+    cmd = [
+        ffmpeg, "-v", "error", "-ss", f"{seek:.2f}", "-i", path,
+        "-frames:v", "1",
+        "-vf", "scale=360:360:force_original_aspect_ratio=decrease",
+        "-q:v", "5", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1",
+    ]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=12, check=False)
+        data = proc.stdout if proc.returncode == 0 else b""
+    except (OSError, subprocess.TimeoutExpired):
+        data = b""
+    if not data:
+        return jsonify({"ok": False, "error": "Không trích được ảnh xem trước."}), 500
+
+    with _LOCAL_THUMB_LOCK:
+        if len(_LOCAL_THUMB_CACHE) > 256:
+            _LOCAL_THUMB_CACHE.clear()
+        _LOCAL_THUMB_CACHE[ckey] = data
+    return Response(data, mimetype="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @app.route("/api/local-folder/analyze", methods=["POST"])
 def api_local_folder_analyze():
     """Tạo tiêu đề AI song song (nghe âm thanh + xem khung hình) trực tiếp trên file gốc."""
