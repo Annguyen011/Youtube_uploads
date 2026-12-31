@@ -1,6 +1,15 @@
 # KINO STUDIO — YouTube Uploader & AI Title Studio
 
 <p align="left">
+  <a href="https://github.com/Annguyen011/Youtube_uploads/stargazers"><img src="https://img.shields.io/github/stars/Annguyen011/Youtube_uploads?style=flat-square&logo=github&label=Stars&color=F59E0B" alt="GitHub Stars"></a>
+  <a href="https://github.com/Annguyen011/Youtube_uploads/network/members"><img src="https://img.shields.io/github/forks/Annguyen011/Youtube_uploads?style=flat-square&logo=github&label=Forks&color=3B82F6" alt="GitHub Forks"></a>
+  <a href="https://github.com/Annguyen011/Youtube_uploads/commits/main"><img src="https://img.shields.io/github/last-commit/Annguyen011/Youtube_uploads?style=flat-square&label=Updated&color=16A34A" alt="Last Commit"></a>
+  <a href="https://github.com/Annguyen011/Youtube_uploads/issues"><img src="https://img.shields.io/github/issues/Annguyen011/Youtube_uploads?style=flat-square&label=Issues&color=E5484D" alt="GitHub Issues"></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/AI-Gemini%20%7C%20Groq%20%7C%20OpenRouter-8B5CF6?style=flat-square" alt="Free AI APIs">
+</p>
+
+<p align="left">
   <a href="https://kino-studio-youtube-uploader.onrender.com"><img src="https://img.shields.io/badge/🌐_Mở_Web_App_Online-kino--studio.onrender.com-D92D20?style=for-the-badge" alt="Mở Web App Online"></a>
   <a href="http://localhost:5000"><img src="https://img.shields.io/badge/▶_Chạy_Local-localhost:5000-18181B?style=for-the-badge" alt="Mở Web Local"></a>
   <a href="https://render.com/deploy?repo=https://github.com/Annguyen011/Youtube_uploads"><img src="https://img.shields.io/badge/☁_Deploy_Bản_Riêng-Render-16A34A?style=for-the-badge" alt="Deploy to Render"></a>
