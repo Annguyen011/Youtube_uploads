@@ -1779,36 +1779,7 @@
         if (r.warning) warnings.push(r.filename + ': ' + r.warning);
         if (r.visual_analysis) visualUsed = true;
         if (r.audio_analysis) audioUsed = true;
-        const rowCb = row.querySelector('.vr-select');
-      if (rowCb) {
-        rowCb.addEventListener('change', () => {
-          row.style.opacity = rowCb.checked ? '1' : '0.5';
-          updateSubmitCount();
-        });
-      }
-      const rowThumbInput = row.querySelector('.vr-thumb-input');
-      const rowThumbMini = row.querySelector('.vr-thumb-mini');
-      if (rowThumbInput) {
-        const prevThumb = rowThumbFiles.get(fname);
-        if (prevThumb && rowThumbMini) {
-          rowThumbMini.src = URL.createObjectURL(prevThumb);
-          rowThumbMini.style.display = 'inline-block';
-        }
-        rowThumbInput.addEventListener('change', () => {
-          const tf = rowThumbInput.files && rowThumbInput.files[0];
-          if (tf) {
-            rowThumbFiles.set(fname, tf);
-            if (rowThumbMini) {
-              rowThumbMini.src = URL.createObjectURL(tf);
-              rowThumbMini.style.display = 'inline-block';
-            }
-          } else {
-            rowThumbFiles.delete(fname);
-            if (rowThumbMini) rowThumbMini.style.display = 'none';
-          }
-        });
-      }
-      const titleInput = row.querySelector('.vr-title');
+        const titleInput = row.querySelector('.vr-title');
         // Kiểm tra lại lần nữa trước khi gán để tuyệt đối không ghi đè nếu user vừa gõ tay
         if (titleInput && !titleInput.value.trim()) {
           titleInput.value = r.title || '';
