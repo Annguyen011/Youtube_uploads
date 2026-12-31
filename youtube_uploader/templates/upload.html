@@ -324,15 +324,20 @@
       </div>
 
       <div class="hm-target-bar" style="margin-bottom:14px;">
-        <label for="wk-week-mode" class="small" style="margin:0;font-weight:600;">🗓️ Chọn tuần bắt đầu:</label>
+        <label for="wk-week-mode" class="small" style="margin:0;font-weight:600;">🗓️ Mốc bắt đầu lịch tuần:</label>
         <select id="wk-week-mode" style="padding:6px 10px;font-size:13px;max-width:230px;">
           <option value="this_week">Tuần này (từ hôm nay)</option>
           <option value="next_week">Tuần sau (từ T2 tuần tới)</option>
           <option value="plus_2">2 tuần nữa</option>
           <option value="plus_3">3 tuần nữa</option>
-          <option value="custom_date">Chọn ngày/tuần bất kỳ…</option>
+          <option value="custom_date">Từ ngày bất kỳ…</option>
+          <option value="after_posted">Sau video đã đăng</option>
+          <option value="after_scheduled">Sau video đã đặt lịch</option>
         </select>
         <input type="date" id="wk-custom-date" style="display:none;padding:5px 9px;font-size:13px;">
+        <select id="wk-base-video" style="display:none;padding:6px 10px;font-size:13px;max-width:300px;">
+          <option value="">— Chọn video làm mốc —</option>
+        </select>
         <span class="muted small" id="wk-range-label" style="font-family:var(--font-mono);"></span>
         <button type="button" id="btn-apply-weekly" class="btn btn-primary btn-sm" style="margin-left:auto;">🚀 Áp dụng lịch đã chọn</button>
       </div>
@@ -362,6 +367,20 @@
           <div class="muted small" id="hm-source-note">Đang tải dữ liệu khung giờ người xem…</div>
         </div>
         <button type="button" id="btn-apply-peak-all" class="btn btn-secondary btn-sm">✨ Tự xếp vào giờ vàng đông nhất</button>
+      </div>
+
+      <div class="hm-target-bar" style="margin-bottom:10px;">
+        <label for="hm-base-mode" class="small" style="margin:0;font-weight:600;">🗓️ Mốc bắt đầu xếp giờ vàng:</label>
+        <select id="hm-base-mode" style="padding:6px 10px;font-size:13px;max-width:220px;">
+          <option value="today">Từ hôm nay</option>
+          <option value="custom_date">Từ ngày cụ thể…</option>
+          <option value="after_posted">Sau video đã đăng</option>
+          <option value="after_scheduled">Sau video đã đặt lịch</option>
+        </select>
+        <input type="date" id="hm-start-date" style="display:none;padding:5px 9px;font-size:13px;">
+        <select id="hm-base-video" style="display:none;padding:6px 10px;font-size:13px;max-width:300px;">
+          <option value="">— Chọn video làm mốc —</option>
+        </select>
       </div>
 
       <div class="hm-suggest-wrap">
@@ -1497,8 +1516,53 @@
     }
   }
 
+  const hmBaseMode = document.getElementById('hm-base-mode');
+  const hmStartDate = document.getElementById('hm-start-date');
+  const hmBaseVideo = document.getElementById('hm-base-video');
+
+  async function populateAnchorSelect(selectEl, status) {
+    if (!selectEl) return;
+    try {
+      await ensureChannelVideos();
+    } catch (e) {
+      selectEl.innerHTML = '<option value="">(Không tải được video kênh)</option>';
+      return;
+    }
+    const prev = selectEl.value;
+    const list = (channelVideos || []).filter(v => v.status === status).slice().reverse();
+    selectEl.innerHTML = '<option value="">— Chọn video làm mốc —</option>';
+    if (!list.length) {
+      selectEl.innerHTML = '<option value="">(Không có video phù hợp)</option>';
+      return;
+    }
+    list.forEach(v => {
+      const opt = document.createElement('option');
+      opt.value = v.id;
+      opt.textContent = `[${formatZonedKey(isoToZonedKey(v.time))}] ${v.title}`;
+      selectEl.appendChild(opt);
+    });
+    if (list.some(v => v.id === prev)) selectEl.value = prev;
+    else selectEl.value = list[0].id; // Tự chọn sẵn video mới nhất cho tiện
+  }
+
+  function syncHmBaseUI() {
+    if (!hmBaseMode) return;
+    const m = hmBaseMode.value;
+    if (hmStartDate) {
+      hmStartDate.style.display = m === 'custom_date' ? '' : 'none';
+      hmStartDate.min = todayInTimezone();
+      if (m === 'custom_date' && !hmStartDate.value) hmStartDate.value = todayInTimezone();
+    }
+    const isVid = (m === 'after_posted' || m === 'after_scheduled');
+    if (hmBaseVideo) {
+      hmBaseVideo.style.display = isVid ? '' : 'none';
+      if (isVid) populateAnchorSelect(hmBaseVideo, m === 'after_posted' ? 'posted' : 'scheduled');
+    }
+  }
+  if (hmBaseMode) hmBaseMode.addEventListener('change', syncHmBaseUI);
+
   if (btnApplyPeakAll) {
-    btnApplyPeakAll.addEventListener('click', () => {
+    btnApplyPeakAll.addEventListener('click', async () => {
       const rows = getSelectedRows();
       if (!rows.length) {
         alert('Hãy chọn ít nhất 1 video trước.');
@@ -1507,24 +1571,39 @@
       const peaks = (audienceData && audienceData.top_slots && audienceData.top_slots.length)
         ? audienceData.top_slots
         : [{ day: 5, hour: 20 }, { day: 6, hour: 10 }, { day: 4, hour: 20 }, { day: 2, hour: 20 }];
-      // Sinh các mốc giờ vàng tăng dần theo thời gian thực
-      const candidates = [];
+
       const now = zonedParts();
-      const nowKey = `${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}`;
-      const todayStr = `${now.year}-${now.month}-${now.day}`;
+      let floorKey = `${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}`;
+      let startDate = todayInTimezone();
+      const bm = hmBaseMode ? hmBaseMode.value : 'today';
+      if (bm === 'custom_date' && hmStartDate && hmStartDate.value) {
+        startDate = hmStartDate.value < startDate ? startDate : hmStartDate.value;
+      } else if (bm === 'after_posted' || bm === 'after_scheduled') {
+        try { await ensureChannelVideos(); } catch (e) {}
+        const chosen = (channelVideos || []).find(v => v.id === (hmBaseVideo && hmBaseVideo.value));
+        if (!chosen) {
+          alert('Hãy chọn video làm mốc bắt đầu.');
+          return;
+        }
+        const afterKey = isoToZonedKey(chosen.time);
+        if (afterKey && afterKey > floorKey) floorKey = afterKey;
+        startDate = floorKey.slice(0, 10);
+      }
+
+      const candidates = [];
       const peakHoursByDay = new Map();
       peaks.forEach(p => {
         if (!peakHoursByDay.has(p.day)) peakHoursByDay.set(p.day, []);
         peakHoursByDay.get(p.day).push(p.hour);
       });
       for (let offset = 0; candidates.length < rows.length && offset < 120; offset++) {
-        const dateStr = addDays(todayStr, offset);
+        const dateStr = addDays(startDate, offset);
         const [y, m, d] = dateStr.split('-').map(Number);
         const pyDow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
         const hrs = (peakHoursByDay.get(pyDow) || [19, 20]).slice().sort((a, b) => a - b);
         for (const hr of hrs) {
           const cand = `${dateStr}T${String(hr).padStart(2, '0')}:00`;
-          if (cand > nowKey) candidates.push(cand);
+          if (cand > floorKey) candidates.push(cand);
           if (candidates.length >= rows.length) break;
         }
       }
@@ -1593,6 +1672,7 @@
   const wkTotalMonth = document.getElementById('wk-total-month');
   const wkWeekMode = document.getElementById('wk-week-mode');
   const wkCustomDate = document.getElementById('wk-custom-date');
+  const wkBaseVideo = document.getElementById('wk-base-video');
   const wkRangeLabel = document.getElementById('wk-range-label');
   const btnApplyWeekly = document.getElementById('btn-apply-weekly');
 
@@ -1623,12 +1703,23 @@
   function updateWeeklyRangeLabel() {
     if (!wkRangeLabel) return;
     const mode = wkWeekMode ? wkWeekMode.value : 'this_week';
+    const isVid = (mode === 'after_posted' || mode === 'after_scheduled');
     if (wkCustomDate) {
       wkCustomDate.style.display = mode === 'custom_date' ? '' : 'none';
       if (mode === 'custom_date' && !wkCustomDate.value) {
         wkCustomDate.value = todayInTimezone();
       }
       wkCustomDate.min = todayInTimezone();
+    }
+    if (wkBaseVideo) {
+      wkBaseVideo.style.display = isVid ? '' : 'none';
+      if (isVid) {
+        populateAnchorSelect(wkBaseVideo, mode === 'after_posted' ? 'posted' : 'scheduled');
+      }
+    }
+    if (isVid) {
+      wkRangeLabel.textContent = '(Nối tiếp ngay sau thời điểm video được chọn)';
+      return;
     }
     const start = resolveWeeklyStartDate();
     const mon = mondayOfDate(start);
@@ -1765,7 +1856,19 @@
       }
       const now = zonedParts();
       let floorKey = `${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}`;
-      if (autoBaseMode.value === 'posted' || autoBaseMode.value === 'scheduled') {
+      const wMode = wkWeekMode ? wkWeekMode.value : 'this_week';
+      let startDate = resolveWeeklyStartDate();
+      if (wMode === 'after_posted' || wMode === 'after_scheduled') {
+        try { await ensureChannelVideos(); } catch (e) {}
+        const chosen = (channelVideos || []).find(v => v.id === (wkBaseVideo && wkBaseVideo.value));
+        if (!chosen) {
+          alert('Hãy chọn video làm mốc bắt đầu cho lịch hằng tuần.');
+          return;
+        }
+        const afterKey = isoToZonedKey(chosen.time);
+        if (afterKey && afterKey > floorKey) floorKey = afterKey;
+        startDate = floorKey.slice(0, 10);
+      } else if (autoBaseMode.value === 'posted' || autoBaseMode.value === 'scheduled') {
         try {
           await ensureChannelVideos();
           const selected = (channelVideos || []).find(v => v.id === autoBaseVideo.value);
@@ -1775,7 +1878,6 @@
           }
         } catch (e) {}
       }
-      const startDate = resolveWeeklyStartDate();
 
       const shortRows = [];
       const longRows = [];
