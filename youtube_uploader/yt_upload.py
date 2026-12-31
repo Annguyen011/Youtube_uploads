@@ -526,6 +526,37 @@ def delete_channel_video(video_id: str) -> None:
         raise YouTubeError(f"YouTube API không thể xóa video: {exc}") from exc
 
 
+def update_video_title(video_id: str, new_title: str) -> str:
+    """Đổi tiêu đề của 1 video đã đăng trên YouTube (giữ nguyên mô tả, tags, danh mục)."""
+    cleaned = " ".join(str(new_title or "").split())[:100].strip()
+    if not video_id or not cleaned:
+        raise YouTubeError("Thiếu ID video hoặc tiêu đề mới hợp lệ.")
+    youtube = build_youtube()
+    try:
+        res = youtube.videos().list(part="snippet", id=video_id).execute()
+        items = res.get("items", [])
+        if not items:
+            raise YouTubeError("Không tìm thấy video trên YouTube để cập nhật.")
+        snippet = dict(items[0].get("snippet") or {})
+        snippet["title"] = cleaned
+        # YouTube videos().update yêu cầu categoryId khi cập nhật snippet
+        if not snippet.get("categoryId"):
+            snippet["categoryId"] = getattr(config, "DEFAULT_CATEGORY", "22")
+        youtube.videos().update(
+            part="snippet",
+            body={"id": video_id, "snippet": snippet},
+        ).execute()
+        invalidate_caches()
+        return cleaned
+    except HttpError as exc:
+        status = getattr(exc.resp, "status", None)
+        if status == 403:
+            raise YouTubeError(
+                "YouTube từ chối cập nhật tiêu đề. Hãy đăng nhập lại để cấp đủ quyền quản lý kênh."
+            ) from exc
+        raise YouTubeError(f"Không cập nhật được tiêu đề: {exc}") from exc
+
+
 def upload_video(path: str, title: str, description: str, tags, privacy: str,
                  category: str = None, publish_at: str = None,
                  progress_cb=None) -> tuple:

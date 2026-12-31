@@ -755,9 +755,33 @@ def batch_detail(batch_id: str):
     return render_template("batch.html", batch=batch)
 
 
+def _norm_title_key(title: str) -> str:
+    return " ".join(str(title or "").lower().split())
+
+
+def _annotate_duplicate_titles(videos: list) -> tuple:
+    """Đánh dấu các video bị trùng tiêu đề trên kênh; trả về (dup_videos, dup_groups)."""
+    counts = {}
+    for v in videos:
+        key = _norm_title_key(v.get("title", ""))
+        if key:
+            counts[key] = counts.get(key, 0) + 1
+    dup_videos = 0
+    dup_keys = set()
+    for v in videos:
+        key = _norm_title_key(v.get("title", ""))
+        c = counts.get(key, 0)
+        v["is_duplicate"] = c >= 2
+        v["dup_count"] = c
+        if c >= 2:
+            dup_videos += 1
+            dup_keys.add(key)
+    return dup_videos, len(dup_keys)
+
+
 @app.route("/videos")
 def channel_videos_page():
-    """Trang quản lý, xóa ĐẦY ĐỦ toàn bộ video của kênh đã kết nối."""
+    """Trang quản lý, chỉnh sửa tiêu đề, chống trùng & xóa ĐẦY ĐỦ video của kênh."""
     if not yt_upload.is_authenticated():
         flash("Vui lòng kết nối YouTube trước.", "error")
         return redirect(url_for("index"))
@@ -769,9 +793,12 @@ def channel_videos_page():
         error = None
     except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
         videos, error = [], str(exc)
+    dup_videos, dup_groups = _annotate_duplicate_titles(videos)
     orphans, orphan_bytes = _scan_orphan_uploads()
     return render_template(
         "videos.html", videos=videos, error=error,
+        duplicate_count=dup_videos,
+        duplicate_groups=dup_groups,
         orphan_count=len(orphans),
         orphan_mb=round(orphan_bytes / (1024 * 1024), 1),
     )
@@ -838,6 +865,113 @@ def channel_videos_delete_selected():
     else:
         flash("Không có video nào được xóa.", "error")
     return redirect(url_for("channel_videos_page"))
+
+
+@app.route("/api/videos/<video_id>/update-title", methods=["POST"])
+def api_video_update_title(video_id: str):
+    """Cập nhật tiêu đề mới cho 1 video đã đăng trên YouTube."""
+    if not yt_upload.is_authenticated():
+        return jsonify({"ok": False, "error": "Chưa kết nối YouTube."}), 401
+    payload = request.get_json(silent=True) or request.form
+    new_title = ai_engine.clean_title((payload.get("title") or "").strip(), limit=100)
+    if not new_title:
+        return jsonify({"ok": False, "error": "Tiêu đề không được để trống."}), 400
+    try:
+        updated = yt_upload.update_video_title(video_id, new_title)
+        return jsonify({"ok": True, "video_id": video_id, "title": updated})
+    except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+def _generate_unique_rewrite(current_title: str, existing_keys: set,
+                             index_hint: int = 2) -> str:
+    """Dùng AI viết lại 1 tiêu đề mới sắc sảo và bảo đảm KHÔNG trùng với existing_keys."""
+    is_short = "#short" in current_title.lower()
+    probe = {"kind": "short" if is_short else "long", "duration": 45 if is_short else 600, "aspect": "9:16" if is_short else "16:9"}
+    avoid_hint = (
+        f"Tiêu đề hiện tại bị TRÙNG trên kênh: '{current_title}'. "
+        "Hãy viết lại theo góc nhìn/hook hoàn toàn KHÁC BIỆT, sắc sảo hơn, "
+        "KHÔNG được giống hoặc lặp lại nguyên văn tiêu đề cũ."
+    )
+    titles, _ = ai_engine.suggest_titles_with_status(
+        probe, current_title, tags=[], description=avoid_hint,
+        video_frames=None, trends=None,
+    )
+    for cand in ai_engine.rank_titles(titles, kind=probe["kind"]):
+        if _norm_title_key(cand) not in existing_keys:
+            return cand
+    # Fallback chắc chắn không trùng nếu AI trả về trùng hoặc đang offline
+    base = ai_engine.clean_title(current_title, limit=88)
+    for n in range(index_hint, index_hint + 50):
+        cand = ai_engine.clean_title(f"{base} (Phần {n})", limit=100)
+        if _norm_title_key(cand) not in existing_keys:
+            return cand
+    return ai_engine.clean_title(f"{base} #{index_hint}", limit=100)
+
+
+@app.route("/api/videos/suggest-unique-title", methods=["POST"])
+def api_video_suggest_unique_title():
+    """Gợi ý tiêu đề mới (không trùng với bất kỳ video nào khác trên kênh)."""
+    if not yt_upload.is_authenticated():
+        return jsonify({"ok": False, "error": "Chưa kết nối YouTube."}), 401
+    payload = request.get_json(silent=True) or request.form
+    current_title = (payload.get("title") or "").strip()
+    if not current_title:
+        return jsonify({"ok": False, "error": "Thiếu tiêu đề gốc."}), 400
+    try:
+        videos = yt_upload.list_channel_videos(limit=None, include_private=True)
+        existing_keys = {_norm_title_key(v.get("title", "")) for v in videos}
+    except Exception:  # noqa: BLE001
+        existing_keys = {_norm_title_key(current_title)}
+    suggestion = _generate_unique_rewrite(current_title, existing_keys)
+    return jsonify({"ok": True, "title": suggestion})
+
+
+@app.route("/api/videos/fix-duplicates", methods=["POST"])
+def api_videos_fix_duplicates():
+    """Tự động đổi tiêu đề cho tất cả video bị trùng (giữ lại video có nhiều view nhất mỗi nhóm)."""
+    if not yt_upload.is_authenticated():
+        return jsonify({"ok": False, "error": "Chưa kết nối YouTube."}), 401
+    try:
+        videos = yt_upload.list_channel_videos(limit=None, include_private=True)
+    except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    groups = {}
+    existing_keys = set()
+    for v in videos:
+        k = _norm_title_key(v.get("title", ""))
+        if not k:
+            continue
+        existing_keys.add(k)
+        groups.setdefault(k, []).append(v)
+
+    updated_items = []
+    errors = []
+    for k, items in groups.items():
+        if len(items) < 2:
+            continue
+        # Giữ nguyên video có nhiều lượt xem nhất (nếu bằng nhau thì giữ video cũ hơn)
+        items_sorted = sorted(items, key=lambda x: (-int(x.get("views") or 0), x.get("time") or ""))
+        for idx, vid_item in enumerate(items_sorted[1:], start=2):
+            new_title = _generate_unique_rewrite(vid_item["title"], existing_keys, index_hint=idx)
+            try:
+                saved_title = yt_upload.update_video_title(vid_item["id"], new_title)
+                existing_keys.add(_norm_title_key(saved_title))
+                updated_items.append({
+                    "id": vid_item["id"],
+                    "old_title": vid_item["title"],
+                    "new_title": saved_title,
+                })
+            except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
+                errors.append(f"{vid_item['title']}: {exc}")
+
+    return jsonify({
+        "ok": True,
+        "updated_count": len(updated_items),
+        "updated": updated_items,
+        "errors": errors,
+    })
 
 
 @app.route("/cleanup-uploads", methods=["POST"])

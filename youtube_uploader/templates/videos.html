@@ -11,8 +11,21 @@
   </div>
   <p class="muted small">
     Hiển thị <strong>đầy đủ toàn bộ video</strong> đã tải lên kênh (công khai, không công khai,
-    riêng tư và đã lên lịch). Xóa video là thao tác vĩnh viễn trên YouTube.
+    riêng tư và đã lên lịch). Bạn có thể <strong>sửa tiêu đề trực tiếp</strong>, tự đổi các tiêu đề bị trùng bằng AI, hoặc xóa video.
   </p>
+
+  {% if duplicate_count is defined and duplicate_count > 0 %}
+  <div class="tip-box" id="dup-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0;border-left:3px solid var(--warn);">
+    <span>
+      ⚠️ Phát hiện <strong>{{ duplicate_count }} video bị trùng tiêu đề</strong> ({{ duplicate_groups }} nhóm).
+      Nên đổi lại để tránh bị giảm đề xuất trên YouTube.
+    </span>
+    <div style="display:inline-flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" id="btn-filter-dup-quick" class="btn btn-outline btn-sm">🔎 Xem các video trùng</button>
+      <button type="button" id="btn-fix-all-dups" class="btn btn-primary btn-sm">✨ AI tự đổi hết tiêu đề bị lặp</button>
+    </div>
+  </div>
+  {% endif %}
 
   {% if orphan_count is defined and orphan_count > 0 %}
   <div class="tip-box" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0;">
@@ -33,6 +46,9 @@
     <input type="text" id="video-search" placeholder="🔍 Tìm nhanh theo tiêu đề..."
            style="flex:1;min-width:210px;padding:8px 12px;font-size:13.5px;">
     <button type="button" class="btn btn-outline btn-sm status-filter active" data-filter="all">Tất cả ({{ videos|length }})</button>
+    <button type="button" class="btn btn-outline btn-sm status-filter" data-filter="duplicate" id="tab-filter-dup">
+      ⚠️ Trùng tiêu đề ({{ duplicate_count or 0 }})
+    </button>
     <button type="button" class="btn btn-outline btn-sm status-filter" data-filter="posted">Đã đăng</button>
     <button type="button" class="btn btn-outline btn-sm status-filter" data-filter="scheduled">Đã đặt lịch</button>
     <button type="button" class="btn btn-outline btn-sm status-filter" data-filter="private">Riêng tư</button>
@@ -49,26 +65,42 @@
       <thead>
         <tr>
           <th style="width:36px;"><input type="checkbox" id="select-all-videos" title="Chọn tất cả đang hiển thị"></th>
-          <th>Video</th><th>Trạng thái</th><th>Thời gian</th><th></th>
+          <th>Video</th><th>Trạng thái</th><th>Thời gian</th><th>Thao tác</th>
         </tr>
       </thead>
       <tbody id="videos-tbody">
         {% for video in videos|reverse %}
-        <tr data-status="{{ video.status }}" data-title="{{ video.title|lower }}">
+        <tr data-id="{{ video.id }}" data-status="{{ video.status }}" data-duplicate="{{ '1' if video.is_duplicate else '0' }}" data-title="{{ video.title|lower }}">
           <td>
             <input type="checkbox" class="video-check" name="video_ids" value="{{ video.id }}" form="bulk-delete-form">
           </td>
           <td>
-            <div style="display:flex;align-items:center;gap:10px;">
+            <div style="display:flex;align-items:flex-start;gap:10px;">
               {% if video.thumbnail %}
               <img src="{{ video.thumbnail }}" alt="" loading="lazy"
-                   style="width:72px;height:40px;object-fit:cover;border-radius:6px;flex:0 0 auto;background:#1e293b;">
+                   style="width:72px;height:40px;object-fit:cover;border-radius:6px;flex:0 0 auto;background:#1e293b;margin-top:2px;">
               {% endif %}
-              <div style="min-width:0;">
-                <a href="{{ video.url }}" target="_blank" rel="noopener" style="font-weight:600;">{{ video.title }}</a>
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <a href="{{ video.url }}" target="_blank" rel="noopener" class="vid-title-link" style="font-weight:600;">{{ video.title }}</a>
+                  {% if video.is_duplicate %}
+                  <span class="badge badge-scheduled vid-dup-badge" title="Có {{ video.dup_count }} video đang dùng chung tiêu đề này">⚠️ Trùng ×{{ video.dup_count }}</span>
+                  {% endif %}
+                </div>
                 {% if video.views is defined %}
                 <div class="muted small">👁️ {{ "{:,}".format(video.views) }} lượt xem</div>
                 {% endif %}
+                <div class="vid-edit-box" style="display:none;margin-top:8px;">
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <input type="text" class="vid-edit-input" maxlength="100" value="{{ video.title }}" style="flex:1;min-width:220px;padding:6px 10px;font-size:13px;">
+                    <span class="muted small vid-edit-count" style="font-family:var(--font-mono);">{{ video.title|length }}/100</span>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm btn-ai-unique">✨ AI gợi ý không trùng</button>
+                    <button type="button" class="btn btn-primary btn-sm btn-save-title">💾 Lưu lên YouTube</button>
+                    <button type="button" class="btn btn-outline btn-sm btn-cancel-edit">Hủy</button>
+                  </div>
+                </div>
               </div>
             </div>
           </td>
@@ -79,10 +111,13 @@
           </td>
           <td class="small">{{ video.time[:16].replace('T', ' ') if video.time else '—' }}</td>
           <td>
-            <form method="post" action="{{ url_for('channel_video_delete', video_id=video.id) }}"
-                  onsubmit="return confirm('Xóa vĩnh viễn video này khỏi YouTube?');">
-              <button type="submit" class="btn btn-danger btn-sm">Xóa video</button>
-            </form>
+            <div style="display:inline-flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm btn-edit-title">✏️ Sửa tiêu đề</button>
+              <form method="post" action="{{ url_for('channel_video_delete', video_id=video.id) }}"
+                    onsubmit="return confirm('Xóa vĩnh viễn video này khỏi YouTube?');">
+                <button type="submit" class="btn btn-danger btn-sm">Xóa video</button>
+              </form>
+            </div>
           </td>
         </tr>
         {% endfor %}
@@ -103,6 +138,8 @@
     const searchInput = document.getElementById('video-search');
     const rows = Array.from(document.querySelectorAll('#videos-tbody tr'));
     const filterBtns = Array.from(document.querySelectorAll('.status-filter'));
+    const btnFilterDupQuick = document.getElementById('btn-filter-dup-quick');
+    const btnFixAllDups = document.getElementById('btn-fix-all-dups');
     let activeFilter = 'all';
 
     function visibleChecks() {
@@ -123,7 +160,11 @@
     function applyFilters() {
       const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
       rows.forEach(tr => {
-        const matchStatus = (activeFilter === 'all' || tr.dataset.status === activeFilter);
+        const matchStatus = (
+          activeFilter === 'all'
+          || (activeFilter === 'duplicate' && tr.dataset.duplicate === '1')
+          || tr.dataset.status === activeFilter
+        );
         const matchQuery = !q || (tr.dataset.title || '').includes(q);
         tr.style.display = (matchStatus && matchQuery) ? '' : 'none';
       });
@@ -139,6 +180,13 @@
       });
     });
 
+    if (btnFilterDupQuick) {
+      btnFilterDupQuick.addEventListener('click', () => {
+        const tab = document.getElementById('tab-filter-dup');
+        if (tab) tab.click();
+      });
+    }
+
     if (searchInput) {
       searchInput.addEventListener('input', applyFilters);
     }
@@ -151,6 +199,120 @@
     document.querySelectorAll('.video-check').forEach(cb => {
       cb.addEventListener('change', updateCount);
     });
+
+    // Chỉnh sửa tiêu đề trực tiếp từng dòng + AI gợi ý không trùng
+    rows.forEach(tr => {
+      const vidId = tr.dataset.id;
+      const editBtn = tr.querySelector('.btn-edit-title');
+      const editBox = tr.querySelector('.vid-edit-box');
+      const editInput = tr.querySelector('.vid-edit-input');
+      const editCount = tr.querySelector('.vid-edit-count');
+      const aiBtn = tr.querySelector('.btn-ai-unique');
+      const saveBtn = tr.querySelector('.btn-save-title');
+      const cancelBtn = tr.querySelector('.btn-cancel-edit');
+      const titleLink = tr.querySelector('.vid-title-link');
+
+      if (!editBtn || !editBox || !editInput) return;
+
+      editBtn.addEventListener('click', () => {
+        const open = editBox.style.display !== 'none';
+        editBox.style.display = open ? 'none' : 'block';
+        if (!open) {
+          editInput.focus();
+          editInput.select();
+        }
+      });
+
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', () => {
+          editBox.style.display = 'none';
+        });
+      }
+
+      editInput.addEventListener('input', () => {
+        if (editCount) editCount.textContent = editInput.value.length + '/100';
+      });
+
+      if (aiBtn) {
+        aiBtn.addEventListener('click', async () => {
+          aiBtn.disabled = true;
+          aiBtn.textContent = '⏳ Đang gợi ý...';
+          try {
+            const res = await fetch('/api/videos/suggest-unique-title', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ title: editInput.value.trim() || titleLink.textContent.trim() }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Không gợi ý được tiêu đề.');
+            editInput.value = data.title || '';
+            editInput.dispatchEvent(new Event('input'));
+          } catch (err) {
+            window.showToast ? window.showToast(err.message, 'error') : alert(err.message);
+          } finally {
+            aiBtn.disabled = false;
+            aiBtn.textContent = '✨ AI gợi ý không trùng';
+          }
+        });
+      }
+
+      if (saveBtn) {
+        saveBtn.addEventListener('click', async () => {
+          const newTitle = editInput.value.trim();
+          if (!newTitle) {
+            alert('Tiêu đề không được để trống.');
+            return;
+          }
+          saveBtn.disabled = true;
+          saveBtn.textContent = '⏳ Đang lưu...';
+          try {
+            const res = await fetch('/api/videos/' + encodeURIComponent(vidId) + '/update-title', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ title: newTitle }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.ok) throw new Error(data.error || 'Không cập nhật được tiêu đề.');
+            titleLink.textContent = data.title;
+            tr.dataset.title = data.title.toLowerCase();
+            tr.dataset.duplicate = '0';
+            const dupBadge = tr.querySelector('.vid-dup-badge');
+            if (dupBadge) dupBadge.remove();
+            editBox.style.display = 'none';
+            if (window.showToast) window.showToast('Đã cập nhật tiêu đề lên YouTube!', 'success');
+          } catch (err) {
+            window.showToast ? window.showToast(err.message, 'error') : alert(err.message);
+          } finally {
+            saveBtn.disabled = false;
+            saveBtn.textContent = '💾 Lưu lên YouTube';
+          }
+        });
+      }
+    });
+
+    // 1-click AI tự đổi hết các tiêu đề bị trùng
+    if (btnFixAllDups) {
+      btnFixAllDups.addEventListener('click', async () => {
+        if (!confirm('AI sẽ giữ nguyên 1 video (nhiều view nhất) trong mỗi nhóm trùng và tự đổi tiêu đề mới không trùng cho các video còn lại trực tiếp trên YouTube. Tiếp tục?')) {
+          return;
+        }
+        btnFixAllDups.disabled = true;
+        btnFixAllDups.textContent = '⏳ AI đang đổi tiêu đề...';
+        try {
+          const res = await fetch('/api/videos/fix-duplicates', { method: 'POST' });
+          const data = await res.json();
+          if (!res.ok || !data.ok) throw new Error(data.error || 'Lỗi khi đổi tiêu đề tự động.');
+          const msg = `✅ Đã đổi thành công ${data.updated_count} tiêu đề bị trùng trên YouTube!`
+            + (data.errors && data.errors.length ? ` (${data.errors.length} lỗi)` : '');
+          if (window.showToast) window.showToast(msg, 'success');
+          setTimeout(() => window.location.href = '/videos?refresh=1', 900);
+        } catch (err) {
+          window.showToast ? window.showToast(err.message, 'error') : alert(err.message);
+          btnFixAllDups.disabled = false;
+          btnFixAllDups.textContent = '✨ AI tự đổi hết tiêu đề bị lặp';
+        }
+      });
+    }
 
     window.confirmBulkDelete = function () {
       const n = Array.from(document.querySelectorAll('.video-check:checked')).length;
