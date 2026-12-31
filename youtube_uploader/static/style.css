@@ -3564,3 +3564,36 @@ html[data-theme="dark"] .wk-time-input {
   border-color: var(--primary);
   color: var(--primary);
 }
+
+/* Basic vs Advanced Upload Mode Switcher */
+.mode-switcher {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  gap: 3px;
+}
+.mode-tab {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 6px 14px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.mode-tab:hover {
+  color: var(--text);
+}
+.mode-tab.active {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+#upload-form.mode-basic .advanced-only {
+  display: none !important;
+}

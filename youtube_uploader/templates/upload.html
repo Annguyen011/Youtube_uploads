@@ -2,7 +2,16 @@
 {% block title %}Upload video{% endblock %}
 {% block content %}
 <div class="card">
-  <h2>⬆️ Upload video <span class="muted small">(chọn nhiều file cùng lúc)</span></h2>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+    <h2 style="margin:0;">⬆️ Upload video <span class="muted small">(chọn nhiều file cùng lúc)</span></h2>
+    <div class="mode-switcher" id="upload-mode-switcher" role="tablist" aria-label="Chế độ giao diện đăng video">
+      <button type="button" class="mode-tab active" data-mode="basic" role="tab" aria-selected="true">⚡ Cơ bản</button>
+      <button type="button" class="mode-tab" data-mode="advanced" role="tab" aria-selected="false">🎛️ Nâng cao</button>
+    </div>
+  </div>
+  <div id="mode-hint" class="muted small" style="margin:-6px 0 14px;">
+    Chế độ <strong>Cơ bản</strong>: gọn gàng 3 bước (Chọn video → Tạo tiêu đề → Đăng ngay hoặc đặt lịch). Bấm <strong>Nâng cao</strong> để mở Lịch tuần, Biểu đồ giờ vàng, Thumbnail &amp; Tùy chỉnh AI.
+  </div>
   {% if upload_settings and upload_settings.upload_filter != 'all' %}
   <div class="tip-box" style="margin:0 0 16px;">
     {% if upload_settings.upload_filter == 'short' %}
@@ -93,13 +102,13 @@
         <button type="button" id="btn-gen-all" class="btn btn-secondary" disabled>✨ Tạo tiêu đề cho tất cả</button>
         <button type="button" id="btn-autosched" class="btn btn-secondary" disabled>🔢 Lên lịch tự động</button>
       </div>
-      <div class="form-group" style="margin-top:10px;">
+      <div class="form-group advanced-only" style="margin-top:10px;">
         <label class="radio-opt" style="max-width:420px;cursor:pointer;">
           <input type="checkbox" id="auto-gen-on-select">
           <span>⚡ Tự động tạo tiêu đề ngay khi chọn video mới</span>
         </label>
       </div>
-      <div class="form-grid-2" style="margin-top:10px;">
+      <div class="form-grid-2 advanced-only" style="margin-top:10px;">
         <div class="form-group">
           <label for="title-style">Phong cách tạo tiêu đề</label>
           <select id="title-style" name="title_style">
@@ -119,12 +128,12 @@
           <small class="muted">AI viết tự nhiên theo văn hóa bản xứ, không dịch máy.</small>
         </div>
       </div>
-      <div class="form-group" style="margin-top:10px;">
+      <div class="form-group advanced-only" style="margin-top:10px;">
         <label for="auto-start-date">Ngày bắt đầu lên lịch tự động</label>
         <input type="date" id="auto-start-date">
         <small class="muted">Tự điền ngày hôm nay theo múi giờ đã chọn; có thể đổi ngày trước khi lên lịch.</small>
       </div>
-      <div class="form-group">
+      <div class="form-group advanced-only">
         <label for="auto-base-mode">Mốc bắt đầu lên lịch tự động</label>
         <select id="auto-base-mode">
           <option value="date">Theo ngày bắt đầu ở trên</option>
@@ -181,12 +190,12 @@
       <textarea id="description" name="description" rows="3" placeholder="Để trống nếu muốn dùng mặc định."></textarea>
     </div>
 
-    <div class="form-group">
+    <div class="form-group advanced-only">
       <label for="tags">Tags (dùng chung, phân tách bởi dấu phẩy)</label>
       <input type="text" id="tags" name="tags" placeholder="example, tutorial, vlog">
     </div>
 
-    <div class="form-group" style="padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">
+    <div class="form-group advanced-only" style="padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">
       <label style="margin-bottom:8px;display:block;">🖼️ Ảnh bìa (Thumbnail YouTube)</label>
       <div class="radio-list" style="margin-bottom:10px;">
         <label class="radio-opt">
@@ -260,7 +269,7 @@
       </label>
     </div>
 
-    <div class="form-group">
+    <div class="form-group advanced-only">
       <label for="timezone">Múi giờ đăng (cho phần đặt lịch)</label>
       <select id="timezone" name="timezone">
         {% for tz, label in timezones.items() %}
@@ -296,7 +305,7 @@
       </div>
     </div>
 
-    <div class="weekly-card" id="weekly-plan-card">
+    <div class="weekly-card advanced-only" id="weekly-plan-card">
       <div class="wk-head">
         <div>
           <h4 style="margin:0 0 2px;">📅 Lịch đăng hằng tuần (Tách riêng Shorts &amp; Video dài)</h4>
@@ -343,7 +352,7 @@
       </div>
     </div>
 
-    <div class="heatmap-card" id="audience-heatmap-card">
+    <div class="heatmap-card advanced-only" id="audience-heatmap-card">
       <div class="hm-head">
         <div>
           <h4 style="margin:0 0 2px;">📊 Thời điểm người xem hoạt động &amp; Gợi ý giờ đăng</h4>
@@ -2854,6 +2863,32 @@
     }
     startUpload();
   });
+
+  // ---- Chế độ đăng Cơ bản (cho người mới) vs Nâng cao (đầy đủ) ----
+  (function () {
+    const MODE_KEY = 'kino_upload_mode_v1';
+    const tabs = Array.from(document.querySelectorAll('#upload-mode-switcher .mode-tab'));
+    const hint = document.getElementById('mode-hint');
+    function applyUploadMode(mode) {
+      const m = mode === 'advanced' ? 'advanced' : 'basic';
+      uploadForm.classList.toggle('mode-basic', m === 'basic');
+      tabs.forEach(t => {
+        const active = t.dataset.mode === m;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      if (hint) {
+        hint.innerHTML = m === 'basic'
+          ? 'Chế độ <strong>Cơ bản</strong>: gọn gàng 3 bước (Chọn video → Tạo tiêu đề → Đăng ngay hoặc đặt lịch). Bấm <strong>Nâng cao</strong> để mở Lịch tuần, Biểu đồ giờ vàng, Thumbnail &amp; Tùy chỉnh AI.'
+          : 'Chế độ <strong>Nâng cao</strong>: hiển thị đầy đủ Lịch đăng hằng tuần, Biểu đồ giờ vàng 7×24, Thumbnail tự làm/tự tạo, Phong cách AI &amp; Đa ngôn ngữ.';
+      }
+      try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
+    }
+    tabs.forEach(t => t.addEventListener('click', () => applyUploadMode(t.dataset.mode)));
+    let savedMode = 'basic';
+    try { savedMode = localStorage.getItem(MODE_KEY) || 'basic'; } catch (e) {}
+    applyUploadMode(savedMode);
+  })();
 
   // Khôi phục thông tin đã nhập khi quay lại tab Upload video
   restoreFormState();
