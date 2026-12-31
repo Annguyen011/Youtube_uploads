@@ -255,6 +255,7 @@ def _process_item(batch_id: str, idx: int) -> None:
                     video_frames=frames,
                     language=options.get("ai_language"),
                     video_audio=audio,
+                    title_style=options.get("title_style"),
                 )
                 if ai_title:
                     meta["title"] = ai_title
@@ -284,6 +285,44 @@ def _process_item(batch_id: str, idx: int) -> None:
                 publish_at=publish_at,
                 progress_cb=on_progress,
             )
+
+            # Xử lý thumbnail (tự làm hoặc tự động tạo từ video) trước khi xóa file video
+            thumb_warning = None
+            thumb_mode = options.get("thumbnail_mode", "none")
+            custom_thumb = snapshot.get("thumb_path") or options.get("shared_thumb_path")
+            generated_thumb = None
+            try:
+                if thumb_mode == "custom" and custom_thumb and os.path.isfile(custom_thumb):
+                    yt_upload.set_video_thumbnail(vid, custom_thumb)
+                elif thumb_mode == "auto":
+                    os.makedirs(config.UPLOAD_DIR, exist_ok=True)
+                    generated_thumb = os.path.join(
+                        config.UPLOAD_DIR, f"auto_thumb_{batch_id}_{idx}.jpg"
+                    )
+                    media_probe.generate_auto_thumbnail(
+                        path,
+                        title=meta.get("title", ""),
+                        badge_text=options.get("thumb_badge", ""),
+                        out_path=generated_thumb,
+                    )
+                    yt_upload.set_video_thumbnail(vid, generated_thumb)
+            except Exception as exc:  # noqa: BLE001
+                thumb_warning = f"Đã đăng video nhưng lỗi thumbnail: {exc}"
+                _logger.warning("%s (%s)", thumb_warning, vid)
+            finally:
+                if generated_thumb and os.path.exists(generated_thumb):
+                    try:
+                        os.remove(generated_thumb)
+                    except OSError:
+                        pass
+                # Chỉ xóa file thumbnail riêng từng video nếu nằm trong UPLOAD_DIR
+                per_item_thumb = snapshot.get("thumb_path")
+                if per_item_thumb and os.path.exists(per_item_thumb):
+                    try:
+                        cleanup_upload(per_item_thumb)
+                    except OSError:
+                        pass
+
             cleanup_warning = None
             deleted = False
             cleanup_status = "kept"
@@ -299,8 +338,9 @@ def _process_item(batch_id: str, idx: int) -> None:
                         f"file vẫn được giữ lại: {exc}"
                     )
                     _logger.warning("%s (%s)", cleanup_warning, path)
+            combined_warning = " | ".join(w for w in (thumb_warning, cleanup_warning) if w) or None
             _finish_item(
-                batch_id, idx, "done", error=cleanup_warning, url=url,
+                batch_id, idx, "done", error=combined_warning, url=url,
                 deleted=deleted, cleanup_status=cleanup_status,
             )
     except yt_upload.UploadLimitExceeded as exc:

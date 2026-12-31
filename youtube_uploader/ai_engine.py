@@ -332,11 +332,95 @@ SUC_KHOE_PROMPT = (
     "</output_format>"
 )
 
+# Prompt chuyên thể loại Sinh tồn / Thử thách 100 ngày (Survival / 100 Days)
+SINH_TON_100_NGAY_PROMPT = (
+    "<role>\n"
+    "Bạn là chuyên gia đặt tiêu đề YouTube hàng đầu thế giới chuyên dòng video "
+    "Sinh tồn & Thử thách 100 ngày (phong cách Luke TheNotable, Forge Labs, MrBeast Survival, "
+    "sinh tồn hoang dã / đảo hoang / rừng sâu / Minecraft 100 ngày / hậu tận thế).\n"
+    "</role>\n\n"
+    "<context>\n"
+    "- Ngôn ngữ đích (BẮT BUỘC): {language}\n"
+    "- Định dạng: {kind} | Thời lượng: {duration}s | Tỉ lệ: {aspect}\n"
+    "- Từ khóa / Tags: {tags}\n"
+    "- Mô tả bổ sung: {description}\n"
+    "- Tên file (tham khảo phụ): {subject}\n"
+    "</context>\n\n"
+    "<survival_100_days_playbook>\n"
+    "1. NGHE ÂM THANH & XEM KHUNG HÌNH TRƯỚC: Nắm chính xác bối cảnh sinh tồn thật sự trong video "
+    "(đảo hoang, rừng rậm, tuyết lạnh, sa mạc, biển khơi, căn cứ ngầm, Minecraft, zombie, xây hầm trú ẩn, "
+    "săn bắt, đối mặt thú dữ/bão tố, mốc ngày cụ thể nếu có). KHÔNG bịa chi tiết không có thật.\n"
+    "2. CẤU TRÚC VIRAL '100 NGÀY / THỬ THÁCH SINH TỒN':\n"
+    "   - Ưu tiên mốc thời gian/thử thách rõ ràng: '100 Ngày Sinh Tồn...', 'Ngày 1 → 100...', "
+    "'Ngày 47 Suýt Bỏ Cuộc...', 'Tôi Đã Sống Sót 100 Ngày Ở...'.\n"
+    "   - Nhấn mạnh ĐỘ KHẮC NGHIỆT + MỐI NGUY + BƯỚC NGOẶT (tay không, 0đ, thiếu nước, bão đêm, "
+    "xây căn cứ từ con số 0, biến cố không ngờ).\n"
+    "   - Mở curiosity gap mạnh: khiến người xem muốn biết nhân vật sống sót / vượt qua bằng cách nào "
+    "mà KHÔNG spoil cái kết.\n"
+    "3. FIRST 45-CHARACTER RULE: Đưa '100 Ngày' / bối cảnh khắc nghiệt / biến cố lên đầu câu để đập vào mắt ngay.\n"
+    "4. BẢN NGỮ TỰ NHIÊN ({language}): Viết sắc, kịch tính, cuốn hút như creator top đầu — KHÔNG dịch máy, "
+    "CẤM rác kiểu 'Xem đến cuối', 'Bạn sẽ bất ngờ', 'Viral', 'Facebook', ID số.\n"
+    "</survival_100_days_playbook>\n\n"
+    "<constraints>\n"
+    "- Độ dài TỐI ĐA 100 ký tự (tính cả hashtag).\n"
+    "- Kèm 2–3 hashtag chuẩn thể loại sinh tồn bằng {language} ở cuối (VD: #sinhton #100ngay #Shorts hoặc #100days #survival #Shorts).\n"
+    "- CHỈ trả về tiêu đề theo đúng định dạng JSON yêu cầu, KHÔNG chào hỏi, KHÔNG giải thích.\n"
+    "</constraints>"
+)
+
+# Bộ phong cách tiêu đề chọn nhanh ngay trên trang Upload
+TITLE_STYLES = {
+    "auto": {
+        "label": "🤖 Tự động (AI tự nhận diện thể loại)",
+        "prompt": None,  # Dùng prompt ở trang Thiết lập hoặc WORLDCLASS_VIRAL_PROMPT
+    },
+    "sinh_ton_100_ngay": {
+        "label": "🏕️ Sinh tồn / Thử thách 100 ngày",
+        "prompt": SINH_TON_100_NGAY_PROMPT,
+    },
+    "tam_ly_suc_khoe": {
+        "label": "🧠 Tâm lý học & Sức khỏe chiều sâu",
+        "prompt": SUC_KHOE_PROMPT,
+    },
+    "meo_vat_kien_thuc": {
+        "label": "💡 Mẹo vặt / Kiến thức / Sự thật thú vị",
+        "prompt": (
+            WORLDCLASS_VIRAL_PROMPT
+            + "\n<style_focus>Tập trung mạnh vào góc Mẹo vặt / Kiến thức / Sự thật ít ai biết: "
+            "lợi ích tức thì, con số cụ thể, phơi bày sai lầm 90% người mắc phải.</style_focus>"
+        ),
+    },
+    "hai_huoc_drama": {
+        "label": "🎭 Kể chuyện / Drama / Giải trí",
+        "prompt": (
+            WORLDCLASS_VIRAL_PROMPT
+            + "\n<style_focus>Tập trung mạnh vào góc Kể chuyện / Giải trí / Drama: "
+            "mở đầu bằng tình huống ngang trái hoặc cao trào, giữ twist tới cuối, ngôn từ đời thường tự nhiên.</style_focus>"
+        ),
+    },
+    "tai_chinh_cong_nghe": {
+        "label": "📈 Tài chính / Kinh doanh / Công nghệ",
+        "prompt": (
+            WORLDCLASS_VIRAL_PROMPT
+            + "\n<style_focus>Tập trung mạnh vào góc Tài chính / Công nghệ / Kinh doanh: "
+            "thực chiến, bí mật người trong ngành, cảnh báo mất tiền/cơ hội hoặc bước nhảy hiệu suất.</style_focus>"
+        ),
+    },
+    "custom": {
+        "label": "⚙️ Dùng prompt tùy chỉnh ở trang Thiết lập",
+        "prompt": "__CUSTOM__",
+    },
+}
+
 # Các mẫu prompt nhanh (chọn ở trang Thiết lập)
 PROMPT_PRESETS = {
     "chuyen_gia_viral": {
-        "label": "🏆 Chuyên gia Top 0.0001% (Viral & CTR tối đa, đa ngôn ngữ)",
+        "label": "🏆 Chuyên gia Top 0.0001% (Tự nhận diện thể loại, đa ngôn ngữ)",
         "prompt": WORLDCLASS_VIRAL_PROMPT,
+    },
+    "sinh_ton_100_ngay": {
+        "label": "🏕️ Sinh tồn / Thử thách 100 ngày (Survival Challenge)",
+        "prompt": SINH_TON_100_NGAY_PROMPT,
     },
     "suc_khoe": {"label": "🧠 Kênh sức khỏe (tâm lý học)", "prompt": SUC_KHOE_PROMPT},
     "mac_dinh": {
@@ -478,13 +562,27 @@ def _resolve_language(language: str = None) -> str:
     return cfg_lang if cfg_lang in LANGUAGES else "vi"
 
 
+def _resolve_prompt_for_style(title_style: str = None, cfg: dict = None) -> str:
+    """Chọn prompt phù hợp theo phong cách tiêu đề người dùng chọn."""
+    cfg = cfg if cfg is not None else read_ai_config()
+    style = (title_style or "auto").strip()
+    meta = TITLE_STYLES.get(style)
+    if meta and meta.get("prompt") == "__CUSTOM__":
+        return (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
+    if meta and meta.get("prompt"):
+        return meta["prompt"]
+    # "auto": ưu tiên prompt mặc định tự nhận diện thể loại (hoặc prompt custom nếu đã đặt)
+    return (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
+
+
 def suggest_titles(video_probe: dict, filename: str, tags=None,
                    description: str = "", video_frames=None, trends=None,
-                   language: str = None, video_audio: bytes = None) -> list:
+                   language: str = None, video_audio: bytes = None,
+                   title_style: str = None) -> list:
     """Trả về danh sách tiêu đề gợi ý cho video."""
     titles, _ = suggest_titles_with_status(
         video_probe, filename, tags, description, video_frames, trends,
-        language=language, video_audio=video_audio,
+        language=language, video_audio=video_audio, title_style=title_style,
     )
     return titles
 
@@ -492,7 +590,8 @@ def suggest_titles(video_probe: dict, filename: str, tags=None,
 def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
                                description: str = "", video_frames=None,
                                trends=None, language: str = None,
-                               video_audio: bytes = None) -> tuple:
+                               video_audio: bytes = None,
+                               title_style: str = None) -> tuple:
     """Gợi ý tiêu đề và cho biết AI bên ngoài có tạo được kết quả hay không."""
     kind = video_probe.get("kind", "long")
     lang = _resolve_language(language)
@@ -506,7 +605,8 @@ def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
             titles = _call_api_provider(provider, api_key, video_probe,
                                         filename, tags, description,
                                         video_frames, trends, language=lang,
-                                        video_audio=video_audio)
+                                        video_audio=video_audio,
+                                        title_style=title_style)
             if titles:
                 return [clean_title(title) for title in titles[:5]], True
         except Exception as exc:  # noqa: BLE001
@@ -518,14 +618,15 @@ def suggest_titles_with_status(video_probe: dict, filename: str, tags=None,
 def generate_title(video_probe: dict, filename: str, tags=None,
                    description: str = "", video_frames=None,
                    trends=None, language: str = None,
-                   video_audio: bytes = None) -> str:
+                   video_audio: bytes = None,
+                   title_style: str = None) -> str:
     """Sinh MỘT tiêu đề hấp dẫn (có hashtag) tối đa 100 ký tự.
 
     Dùng cho batch upload: mỗi video được gợi ý 1 tiêu đề nhanh.
     """
     title, _ = generate_title_with_status(
         video_probe, filename, tags, description, video_frames, trends,
-        language=language, video_audio=video_audio,
+        language=language, video_audio=video_audio, title_style=title_style,
     )
     return title
 
@@ -533,7 +634,8 @@ def generate_title(video_probe: dict, filename: str, tags=None,
 def generate_title_with_status(video_probe: dict, filename: str, tags=None,
                                description: str = "", video_frames=None,
                                trends=None, language: str = None,
-                               video_audio: bytes = None) -> tuple:
+                               video_audio: bytes = None,
+                               title_style: str = None) -> tuple:
     """Sinh tiêu đề và cho biết AI bên ngoài có tạo được kết quả hay không."""
     kind = video_probe.get("kind", "long")
     lang = _resolve_language(language)
@@ -547,7 +649,8 @@ def generate_title_with_status(video_probe: dict, filename: str, tags=None,
             title = _call_api_single(provider, api_key, video_probe,
                                      filename, tags, description,
                                      video_frames, trends, language=lang,
-                                     video_audio=video_audio)
+                                     video_audio=video_audio,
+                                     title_style=title_style)
             if title:
                 return clean_title(title), True
         except Exception as exc:  # noqa: BLE001
@@ -687,7 +790,7 @@ def _heuristic_single(filename, kind, probe, tags, description, language: str = 
 # ---------------------------------------------------------------------------
 def _call_api_provider(provider, api_key, probe, filename, tags, description,
                        video_frames=None, trends=None, language: str = None,
-                       video_audio: bytes = None) -> list:
+                       video_audio: bytes = None, title_style: str = None) -> list:
     kind = probe.get("kind", "long")
     duration = probe.get("duration", 0) or 0
     aspect = probe.get("aspect", "?")
@@ -695,6 +798,17 @@ def _call_api_provider(provider, api_key, probe, filename, tags, description,
 
     lang = _resolve_language(language)
     lang_label = LANGUAGES.get(lang, LANGUAGES["vi"])["label"]
+    style_meta = TITLE_STYLES.get((title_style or "auto").strip(), TITLE_STYLES["auto"])
+    style_note = (
+        f"Phong cách bắt buộc: {style_meta['label']}. "
+        if title_style and title_style not in ("auto", "custom")
+        else ""
+    )
+    if title_style == "sinh_ton_100_ngay":
+        style_note += (
+            "Ưu tiên cấu trúc thử thách sinh tồn / 100 ngày (VD: '100 Ngày Sinh Tồn...', "
+            "'Ngày 1 → 100...', nhấn độ khắc nghiệt, mối nguy & bước ngoặt thật trong video). "
+        )
 
     system = (
         "Bạn là chuyên gia chiến lược tiêu đề YouTube đẳng cấp Top 0.0001% thế giới. "
@@ -706,6 +820,7 @@ def _call_api_provider(provider, api_key, probe, filename, tags, description,
     clean_tags = ", ".join(_strip_metrics(tag) for tag in (tags or []))
     clean_description = _strip_metrics(description or "")
     user = (
+        f"{style_note}"
         f"Áp dụng tư duy Top 0.0001% Strategist (Nghe kỹ lời thoại + xem khung hình để nắm "
         f"đúng cốt truyện/nghịch lý/twist thật sự + 40 ký tự đầu quyết định CTR + Ngôn ngữ bản xứ {lang_label}, "
         f"KHÔNG dịch máy, CẤM tiêu đề mơ hồ cụt lủn như 'Bạn đã bao giờ tự hỏi...', 'Xem đến cuối', 'Viral', 'Facebook').\n"
@@ -849,11 +964,11 @@ def rank_titles(titles: list, kind: str = "short") -> list:
 
 def _call_api_single(provider, api_key, probe, filename, tags, description,
                      video_frames=None, trends=None, language: str = None,
-                     video_audio: bytes = None) -> str:
-    """Gọi provider để lấy MỘT tiêu đề duy nhất (có cache + audio/vision + chấm điểm)."""
+                     video_audio: bytes = None, title_style: str = None) -> str:
+    """Gọi provider để lấy MỘT tiêu đề duy nhất (có cache + audio/vision + style + chấm điểm)."""
     kind = probe.get("kind", "long")
     cfg = read_ai_config()
-    prompt = (cfg.get("prompt") or "").strip() or DEFAULT_PROMPT
+    prompt = _resolve_prompt_for_style(title_style, cfg)
     lang = _resolve_language(language)
     meta = _provider_meta(provider)
     model = (cfg.get("model") or "").strip() or meta.get("model", "")

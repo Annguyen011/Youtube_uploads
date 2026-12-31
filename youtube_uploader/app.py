@@ -90,6 +90,11 @@ def inject_globals():
 _oauth_pending = {}
 
 ALLOWED_EXT = {"mp4", "mov", "avi", "mkv", "webm", "flv", "mpg", "mpeg", "wmv"}
+ALLOWED_THUMB_EXT = {"jpg", "jpeg", "png", "webp"}
+
+
+def allowed_thumb(name: str) -> bool:
+    return "." in name and name.rsplit(".", 1)[1].lower() in ALLOWED_THUMB_EXT
 
 
 def parse_tags(raw: str) -> list:
@@ -467,6 +472,7 @@ def upload():
             "upload.html", timezones=TIMEZONES,
             upload_settings=app_settings.read_settings(),
             languages=ai_engine.LANGUAGES,
+            title_styles=ai_engine.TITLE_STYLES,
             default_language=ai_status.get("language", "vi"),
             ai_status=ai_status,
             uploaded_filenames=_collect_uploaded_filenames(),
@@ -538,6 +544,35 @@ def _handle_upload_form():
         "1", "on", "true", "yes",
     )
     ai_language = (request.form.get("ai_language") or "").strip() or None
+    title_style = (request.form.get("title_style") or "auto").strip() or "auto"
+
+    # Tùy chọn thumbnail: "none" | "custom" (tải lên tự làm) | "auto" (tự động tạo từ video)
+    thumbnail_mode = (request.form.get("thumbnail_mode") or "none").strip()
+    if thumbnail_mode not in ("none", "custom", "auto"):
+        thumbnail_mode = "none"
+    thumb_badge = (request.form.get("thumb_badge") or "").strip()[:24]
+
+    shared_thumb_path = None
+    shared_thumb_file = request.files.get("shared_thumbnail")
+    if thumbnail_mode == "custom" and shared_thumb_file and shared_thumb_file.filename:
+        if not allowed_thumb(shared_thumb_file.filename):
+            return ajax_error("Ảnh thumbnail phải là jpg, jpeg, png hoặc webp.")
+        tdir = tempfile.mkdtemp(dir=config.UPLOAD_DIR)
+        tname = secure_filename(shared_thumb_file.filename) or "thumb.jpg"
+        shared_thumb_path = os.path.join(tdir, tname)
+        shared_thumb_file.save(shared_thumb_path)
+
+    def _save_row_thumb(idx: int):
+        if thumbnail_mode != "custom":
+            return None
+        tf = request.files.get(f"thumb_{idx}")
+        if tf and tf.filename and allowed_thumb(tf.filename):
+            tdir = tempfile.mkdtemp(dir=config.UPLOAD_DIR)
+            tname = secure_filename(tf.filename) or f"thumb_{idx}.jpg"
+            tpath = os.path.join(tdir, tname)
+            tf.save(tpath)
+            return tpath
+        return None
 
     items = []
     if local_paths:
@@ -562,6 +597,7 @@ def _handle_upload_form():
                 "title": title,
                 "has_manual_title": has_manual_title,
                 "path": os.path.abspath(real_path),
+                "thumb_path": _save_row_thumb(i),
                 "is_local_original": True,
                 "schedule": None,
                 "meta": meta,
@@ -611,6 +647,7 @@ def _handle_upload_form():
                 "title": title,
                 "has_manual_title": has_manual_title,
                 "path": saved_path,
+                "thumb_path": _save_row_thumb(i),
                 "schedule": None,
                 "meta": meta,
                 "status": "pending",
@@ -636,6 +673,10 @@ def _handle_upload_form():
         "delete_after": delete_after,
         "use_ai": use_ai_on_upload,
         "ai_language": ai_language,
+        "title_style": title_style,
+        "thumbnail_mode": thumbnail_mode,
+        "thumb_badge": thumb_badge,
+        "shared_thumb_path": shared_thumb_path,
     }
     batch_id = upload_manager.create_batch(items, schedule_mode, options)
     progress_url = url_for("batch_detail", batch_id=batch_id)
@@ -833,6 +874,7 @@ def analyze():
             else (description or embedded)
         )
         language = (request.form.get("language", "") or "").strip() or None
+        title_style = (request.form.get("title_style", "") or "auto").strip() or "auto"
         ai_status = ai_engine.ai_config_status()
         trends, trend_error = _title_trends(ai_status)
         frames = []
@@ -847,7 +889,7 @@ def analyze():
         titles, ai_generated = ai_engine.suggest_titles_with_status(
             probe, filename, tags, effective_desc,
             video_frames=frames, trends=trends, language=language,
-            video_audio=audio,
+            video_audio=audio, title_style=title_style,
         )
     except Exception as e:  # noqa: BLE001
         return jsonify({"error": str(e)}), 500
@@ -895,6 +937,7 @@ def analyze_batch():
     tags = parse_tags(request.form.get("tags", ""))
     description = request.form.get("description", "").strip()
     language = (request.form.get("language", "") or "").strip() or None
+    title_style = (request.form.get("title_style", "") or "auto").strip() or "auto"
     ai_status = ai_engine.ai_config_status()
     trends, trend_error = _title_trends(ai_status)
 
@@ -927,7 +970,7 @@ def analyze_batch():
             title, ai_generated = ai_engine.generate_title_with_status(
                 probe, fname, tags, effective_desc,
                 video_frames=frames, trends=trends, language=language,
-                video_audio=audio,
+                video_audio=audio, title_style=title_style,
             )
             entry.update({
                 "title": title,
@@ -1072,6 +1115,7 @@ def api_local_folder_analyze():
     tags = parse_tags(payload.get("tags") or "")
     description = (payload.get("description") or "").strip()
     language = (payload.get("language") or "").strip() or None
+    title_style = (payload.get("title_style") or "auto").strip() or "auto"
     ai_status = ai_engine.ai_config_status()
     trends, trend_error = _title_trends(ai_status)
 
@@ -1094,7 +1138,7 @@ def api_local_folder_analyze():
             title, ai_generated = ai_engine.generate_title_with_status(
                 probe, fname, tags, effective_desc,
                 video_frames=frames, trends=trends, language=language,
-                video_audio=audio,
+                video_audio=audio, title_style=title_style,
             )
             entry.update({
                 "title": title,
@@ -1147,6 +1191,7 @@ def api_local_folder_analyze_one():
     tags = parse_tags(payload.get("tags") or "")
     description = (payload.get("description") or "").strip()
     language = (payload.get("language") or "").strip() or None
+    title_style = (payload.get("title_style") or "auto").strip() or "auto"
     ai_status = ai_engine.ai_config_status()
     trends, trend_error = _title_trends(ai_status)
     probe = media_probe.probe_video(path)
@@ -1164,7 +1209,7 @@ def api_local_folder_analyze_one():
     titles, ai_generated = ai_engine.suggest_titles_with_status(
         probe, os.path.basename(path), tags, effective_desc,
         video_frames=frames, trends=trends, language=language,
-        video_audio=audio,
+        video_audio=audio, title_style=title_style,
     )
     kind = probe.get("kind") or "short"
     return jsonify({
@@ -1181,6 +1226,39 @@ def api_local_folder_analyze_one():
         "trend_count": len(trends),
         "trend_error": trend_error,
     })
+
+
+@app.route("/api/thumbnail/preview", methods=["POST"])
+def api_thumbnail_preview():
+    """Tạo và trả về ảnh xem trước thumbnail tự động (JPEG) cho 1 video."""
+    title = (request.form.get("title") or "").strip()
+    badge = (request.form.get("badge") or "").strip()[:24]
+    local_path = (request.form.get("local_path") or "").strip()
+
+    tmp_path = None
+    try:
+        if local_path and not is_cloud_mode() and os.path.isfile(local_path):
+            src = local_path
+        else:
+            file = request.files.get("video")
+            if not file or not file.filename:
+                return jsonify({"ok": False, "error": "Chưa có video để tạo thumbnail."}), 400
+            tmp_path = media_probe.save_temp_upload(file)
+            src = tmp_path
+        jpeg_bytes = media_probe.generate_auto_thumbnail(
+            src, title=title, badge_text=badge
+        )
+        return Response(jpeg_bytes, mimetype="image/jpeg")
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(exc)}), 500
+    finally:
+        if tmp_path:
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+                os.rmdir(os.path.dirname(tmp_path))
+            except OSError:
+                pass
 
 
 @app.route("/probe-batch", methods=["POST"])

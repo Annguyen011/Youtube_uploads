@@ -92,14 +92,25 @@
           <span>⚡ Tự động tạo tiêu đề ngay khi chọn video mới</span>
         </label>
       </div>
-      <div class="form-group" style="margin-top:10px;">
-        <label for="title-language">Ngôn ngữ tạo tiêu đề AI</label>
-        <select id="title-language" name="ai_language">
-          {% for code, lang in languages.items() %}
-          <option value="{{ code }}" {{ 'selected' if code == default_language }}>{{ lang.label }} ({{ lang.native }})</option>
-          {% endfor %}
-        </select>
-        <small class="muted">Chọn ngôn ngữ bất kỳ cho tiêu đề viral (AI sẽ viết tự nhiên theo văn hóa bản xứ, không dịch máy).</small>
+      <div class="form-grid-2" style="margin-top:10px;">
+        <div class="form-group">
+          <label for="title-style">Phong cách tạo tiêu đề</label>
+          <select id="title-style" name="title_style">
+            {% for key, st in (title_styles or {}).items() %}
+            <option value="{{ key }}" {{ 'selected' if key == 'auto' }}>{{ st.label }}</option>
+            {% endfor %}
+          </select>
+          <small class="muted">Chọn <strong>Tự động</strong> để AI tự nhận diện thể loại, hoặc chọn <strong>Sinh tồn / Thử thách 100 ngày</strong>.</small>
+        </div>
+        <div class="form-group">
+          <label for="title-language">Ngôn ngữ tạo tiêu đề AI</label>
+          <select id="title-language" name="ai_language">
+            {% for code, lang in languages.items() %}
+            <option value="{{ code }}" {{ 'selected' if code == default_language }}>{{ lang.label }} ({{ lang.native }})</option>
+            {% endfor %}
+          </select>
+          <small class="muted">AI viết tự nhiên theo văn hóa bản xứ, không dịch máy.</small>
+        </div>
       </div>
       <div class="form-group" style="margin-top:10px;">
         <label for="auto-start-date">Ngày bắt đầu lên lịch tự động</label>
@@ -166,6 +177,48 @@
     <div class="form-group">
       <label for="tags">Tags (dùng chung, phân tách bởi dấu phẩy)</label>
       <input type="text" id="tags" name="tags" placeholder="example, tutorial, vlog">
+    </div>
+
+    <div class="form-group" style="padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">
+      <label style="margin-bottom:8px;display:block;">🖼️ Ảnh bìa (Thumbnail YouTube)</label>
+      <div class="radio-list" style="margin-bottom:10px;">
+        <label class="radio-opt">
+          <input type="radio" name="thumbnail_mode" value="none" checked>
+          <span>Mặc định của YouTube</span>
+        </label>
+        <label class="radio-opt">
+          <input type="radio" name="thumbnail_mode" value="custom" id="tm-custom">
+          <span>🖼️ Tải lên thumbnail tự làm (riêng từng video hoặc dùng chung)</span>
+        </label>
+        <label class="radio-opt">
+          <input type="radio" name="thumbnail_mode" value="auto" id="tm-auto">
+          <span>✨ Tự động tạo thumbnail đẹp từ video + chữ nổi bật</span>
+        </label>
+      </div>
+
+      <div id="thumb-custom-panel" style="display:none;margin-top:8px;">
+        <label for="shared-thumbnail" class="small">Ảnh thumbnail dùng chung (tùy chọn — hoặc chọn ảnh riêng ngay trên từng dòng video ở trên)</label>
+        <input type="file" id="shared-thumbnail" name="shared_thumbnail" accept="image/jpeg,image/png,image/webp">
+        <div id="shared-thumb-preview" style="margin-top:8px;display:none;">
+          <img id="shared-thumb-img" src="" alt="Thumbnail preview" style="max-width:260px;border-radius:10px;border:1px solid var(--border);">
+        </div>
+      </div>
+
+      <div id="thumb-auto-panel" style="display:none;margin-top:8px;">
+        <div class="form-grid-2">
+          <div class="form-group" style="margin-bottom:0;">
+            <label for="thumb-badge">Nhãn nổi bật góc trên (tùy chọn)</label>
+            <input type="text" id="thumb-badge" name="thumb_badge" maxlength="24" placeholder="VD: 100 NGÀY, SINH TỒN, NGÀY 1 → 100">
+          </div>
+          <div class="form-group" style="margin-bottom:0;display:flex;align-items:flex-end;">
+            <button type="button" id="btn-preview-auto-thumb" class="btn btn-secondary">👁️ Tạo &amp; xem trước thumbnail (video đầu tiên)</button>
+          </div>
+        </div>
+        <div id="auto-thumb-preview" style="margin-top:10px;display:none;">
+          <img id="auto-thumb-img" src="" alt="Auto thumbnail preview" style="max-width:340px;width:100%;border-radius:10px;border:1px solid var(--border);">
+          <div class="muted small" style="margin-top:4px;">Ảnh 1280×720 tự trích từ khung hình sắc nét nhất + tiêu đề nổi bật. Khi bấm Đăng, mỗi video sẽ được tự tạo thumbnail riêng.</div>
+        </div>
+      </div>
     </div>
 
     <div class="form-group">
@@ -292,6 +345,97 @@
   const btnGen = document.getElementById('btn-gen-all');
   const btnAutoSched = document.getElementById('btn-autosched');
   const titleLangInput = document.getElementById('title-language');
+  const titleStyleInput = document.getElementById('title-style');
+  const sharedThumbInput = document.getElementById('shared-thumbnail');
+  const sharedThumbPreview = document.getElementById('shared-thumb-preview');
+  const sharedThumbImg = document.getElementById('shared-thumb-img');
+  const thumbCustomPanel = document.getElementById('thumb-custom-panel');
+  const thumbAutoPanel = document.getElementById('thumb-auto-panel');
+  const thumbBadgeInput = document.getElementById('thumb-badge');
+  const btnPreviewAutoThumb = document.getElementById('btn-preview-auto-thumb');
+  const autoThumbPreview = document.getElementById('auto-thumb-preview');
+  const autoThumbImg = document.getElementById('auto-thumb-img');
+  const rowThumbFiles = new Map(); // filename -> File
+
+  function currentThumbMode() {
+    const el = document.querySelector('input[name="thumbnail_mode"]:checked');
+    return el ? el.value : 'none';
+  }
+
+  function syncThumbnailPanels() {
+    const mode = currentThumbMode();
+    if (thumbCustomPanel) thumbCustomPanel.style.display = mode === 'custom' ? 'block' : 'none';
+    if (thumbAutoPanel) thumbAutoPanel.style.display = mode === 'auto' ? 'block' : 'none';
+    document.querySelectorAll('.vr-thumb-row').forEach(el => {
+      el.style.display = mode === 'custom' ? 'flex' : 'none';
+    });
+  }
+
+  document.querySelectorAll('input[name="thumbnail_mode"]').forEach(r => {
+    r.addEventListener('change', syncThumbnailPanels);
+  });
+
+  if (titleStyleInput && thumbBadgeInput) {
+    titleStyleInput.addEventListener('change', () => {
+      if (titleStyleInput.value === 'sinh_ton_100_ngay' && !thumbBadgeInput.value.trim()) {
+        thumbBadgeInput.value = '100 NGÀY';
+      }
+    });
+  }
+
+  if (sharedThumbInput) {
+    sharedThumbInput.addEventListener('change', () => {
+      const f = sharedThumbInput.files && sharedThumbInput.files[0];
+      if (f && sharedThumbImg && sharedThumbPreview) {
+        sharedThumbImg.src = URL.createObjectURL(f);
+        sharedThumbPreview.style.display = 'block';
+      } else if (sharedThumbPreview) {
+        sharedThumbPreview.style.display = 'none';
+      }
+    });
+  }
+
+  if (btnPreviewAutoThumb) {
+    btnPreviewAutoThumb.addEventListener('click', async () => {
+      const rows = getSelectedRows();
+      if (!rows.length) {
+        alert('Hãy chọn ít nhất 1 video trước để tạo xem trước thumbnail.');
+        return;
+      }
+      const firstRow = rows[0];
+      const fname = firstRow.dataset.filename;
+      const titleVal = firstRow.querySelector('.vr-title')?.value || fname;
+      const fd = new FormData();
+      fd.append('title', titleVal);
+      fd.append('badge', thumbBadgeInput ? thumbBadgeInput.value : '');
+      if (isLocalMode() && firstRow.dataset.localPath) {
+        fd.append('local_path', firstRow.dataset.localPath);
+      } else {
+        const f = Array.from(fileInput.files).find(x => x.name === fname);
+        if (!f) return;
+        fd.append('video', f);
+      }
+      btnPreviewAutoThumb.disabled = true;
+      btnPreviewAutoThumb.textContent = '⏳ Đang tạo thumbnail...';
+      try {
+        const res = await fetch('/api/thumbnail/preview', { method: 'POST', body: fd });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData.error || 'Không tạo được thumbnail.');
+        }
+        const blob = await res.blob();
+        if (autoThumbImg && autoThumbPreview) {
+          autoThumbImg.src = URL.createObjectURL(blob);
+          autoThumbPreview.style.display = 'block';
+        }
+      } catch (err) {
+        alert('Lỗi tạo thumbnail: ' + err.message);
+      } finally {
+        btnPreviewAutoThumb.disabled = false;
+        btnPreviewAutoThumb.textContent = '👁️ Tạo & xem trước thumbnail (video đầu tiên)';
+      }
+    });
+  }
   const langPills = Array.from(document.querySelectorAll('#studio-lang-pills .lang-pill'));
   const shortsStripWrap = document.getElementById('shorts-strip-wrap');
   const shortsStrip = document.getElementById('shorts-strip');
@@ -658,6 +802,11 @@
           <span class="vr-count">0/100</span>
         </div>
         <div class="vr-alts"></div>
+        <div class="vr-thumb-row" style="display:${currentThumbMode() === 'custom' ? 'flex' : 'none'};align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap;">
+          <label class="small muted" style="margin:0;">🖼️ Thumbnail riêng:</label>
+          <input type="file" class="vr-thumb-input" accept="image/jpeg,image/png,image/webp" style="max-width:260px;font-size:12px;">
+          <img class="vr-thumb-mini" src="" alt="" style="display:none;height:36px;width:64px;object-fit:cover;border-radius:6px;border:1px solid var(--border);">
+        </div>
         <div class="vr-schedule-row">
           <label class="vr-sched-label">📅 Ngày/giờ:</label>
           <input type="datetime-local" name="schedules" class="vr-schedule" value="${scheduleDefaults[idx] || ''}">
@@ -677,6 +826,28 @@
         rowCb.addEventListener('change', () => {
           row.style.opacity = rowCb.checked ? '1' : '0.5';
           updateSubmitCount();
+        });
+      }
+      const rowThumbInput = row.querySelector('.vr-thumb-input');
+      const rowThumbMini = row.querySelector('.vr-thumb-mini');
+      if (rowThumbInput) {
+        const prevThumb = rowThumbFiles.get(fname);
+        if (prevThumb && rowThumbMini) {
+          rowThumbMini.src = URL.createObjectURL(prevThumb);
+          rowThumbMini.style.display = 'inline-block';
+        }
+        rowThumbInput.addEventListener('change', () => {
+          const tf = rowThumbInput.files && rowThumbInput.files[0];
+          if (tf) {
+            rowThumbFiles.set(fname, tf);
+            if (rowThumbMini) {
+              rowThumbMini.src = URL.createObjectURL(tf);
+              rowThumbMini.style.display = 'inline-block';
+            }
+          } else {
+            rowThumbFiles.delete(fname);
+            if (rowThumbMini) rowThumbMini.style.display = 'none';
+          }
         });
       }
       const titleInput = row.querySelector('.vr-title');
@@ -707,6 +878,7 @@
                   tags: tagsInput.value,
                   description: descInput.value,
                   language: titleLangInput ? titleLangInput.value : '',
+                  title_style: titleStyleInput ? titleStyleInput.value : 'auto',
                 }),
               });
             } else {
@@ -716,6 +888,9 @@
               fd.append('description', descInput.value);
               if (titleLangInput && titleLangInput.value) {
                 fd.append('language', titleLangInput.value);
+              }
+              if (titleStyleInput && titleStyleInput.value) {
+                fd.append('title_style', titleStyleInput.value);
               }
               res = await fetch('/analyze', { method: 'POST', body: fd });
             }
@@ -1236,6 +1411,7 @@
             tags: tagsInput.value,
             description: descInput.value,
             language: titleLangInput ? titleLangInput.value : '',
+            title_style: titleStyleInput ? titleStyleInput.value : 'auto',
           }),
         });
       } else {
@@ -1245,6 +1421,9 @@
         fd.append('description', descInput.value);
         if (titleLangInput && titleLangInput.value) {
           fd.append('language', titleLangInput.value);
+        }
+        if (titleStyleInput && titleStyleInput.value) {
+          fd.append('title_style', titleStyleInput.value);
         }
         res = await fetch('/analyze-batch', { method: 'POST', body: fd });
       }
@@ -1268,6 +1447,28 @@
         rowCb.addEventListener('change', () => {
           row.style.opacity = rowCb.checked ? '1' : '0.5';
           updateSubmitCount();
+        });
+      }
+      const rowThumbInput = row.querySelector('.vr-thumb-input');
+      const rowThumbMini = row.querySelector('.vr-thumb-mini');
+      if (rowThumbInput) {
+        const prevThumb = rowThumbFiles.get(fname);
+        if (prevThumb && rowThumbMini) {
+          rowThumbMini.src = URL.createObjectURL(prevThumb);
+          rowThumbMini.style.display = 'inline-block';
+        }
+        rowThumbInput.addEventListener('change', () => {
+          const tf = rowThumbInput.files && rowThumbInput.files[0];
+          if (tf) {
+            rowThumbFiles.set(fname, tf);
+            if (rowThumbMini) {
+              rowThumbMini.src = URL.createObjectURL(tf);
+              rowThumbMini.style.display = 'inline-block';
+            }
+          } else {
+            rowThumbFiles.delete(fname);
+            if (rowThumbMini) rowThumbMini.style.display = 'none';
+          }
         });
       }
       const titleInput = row.querySelector('.vr-title');
@@ -1747,21 +1948,40 @@
     if (titleLangInput && titleLangInput.value) {
       fd.append('ai_language', titleLangInput.value);
     }
+    if (titleStyleInput && titleStyleInput.value) {
+      fd.append('title_style', titleStyleInput.value);
+    }
+    const thumbMode = currentThumbMode();
+    fd.append('thumbnail_mode', thumbMode);
+    if (thumbBadgeInput && thumbBadgeInput.value.trim()) {
+      fd.append('thumb_badge', thumbBadgeInput.value.trim());
+    }
+    if (thumbMode === 'custom' && sharedThumbInput && sharedThumbInput.files && sharedThumbInput.files[0]) {
+      fd.append('shared_thumbnail', sharedThumbInput.files[0]);
+    }
 
     if (isLocalMode()) {
-      selectedRows.forEach(row => {
+      selectedRows.forEach((row, idx) => {
         fd.append('local_paths', row.dataset.localPath || '');
         fd.append('titles', row.querySelector('.vr-title')?.value || '');
         fd.append('schedules', row.querySelector('.vr-schedule')?.value || '');
+        if (thumbMode === 'custom') {
+          const rtf = rowThumbFiles.get(row.dataset.filename);
+          if (rtf) fd.append(`thumb_${idx}`, rtf);
+        }
       });
     } else {
       const fileByName = new Map(Array.from(fileInput.files).map(f => [f.name, f]));
-      selectedRows.forEach(row => {
+      selectedRows.forEach((row, idx) => {
         const f = fileByName.get(row.dataset.filename);
         if (!f) return;
         fd.append('video', f);
         fd.append('titles', row.querySelector('.vr-title')?.value || '');
         fd.append('schedules', row.querySelector('.vr-schedule')?.value || '');
+        if (thumbMode === 'custom') {
+          const rtf = rowThumbFiles.get(row.dataset.filename);
+          if (rtf) fd.append(`thumb_${idx}`, rtf);
+        }
       });
     }
 

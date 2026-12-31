@@ -573,6 +573,31 @@ def upload_video(path: str, title: str, description: str, tags, privacy: str,
     return video_id, f"https://www.youtube.com/watch?v={video_id}"
 
 
+def set_video_thumbnail(video_id: str, thumb_path: str) -> None:
+    """Đặt ảnh thumbnail tùy chỉnh cho video YouTube vừa đăng."""
+    if not video_id or not thumb_path or not os.path.isfile(thumb_path):
+        raise YouTubeError("Thiếu video ID hoặc file thumbnail hợp lệ.")
+    ext = os.path.splitext(thumb_path)[1].lower()
+    mime = {
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+    }.get(ext, "image/jpeg")
+    youtube = build_youtube()
+    media = MediaFileUpload(thumb_path, mimetype=mime, resumable=False)
+    try:
+        youtube.thumbnails().set(videoId=video_id, media_body=media).execute()
+    except HttpError as exc:
+        status = getattr(exc.resp, "status", None)
+        if status == 403:
+            raise YouTubeError(
+                "Kênh YouTube chưa bật quyền đặt thumbnail tùy chỉnh "
+                "(cần xác minh số điện thoại trong YouTube Studio)."
+            ) from exc
+        raise YouTubeError(f"Không đặt được thumbnail: {exc}") from exc
+
+
 def _resumable_upload(request, progress_cb=None, max_retries: int = 4) -> str:
     """Thực hiện upload resumable kèm exponential backoff + jitter khi lỗi tạm."""
     response = None
