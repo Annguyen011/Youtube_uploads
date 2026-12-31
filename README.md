@@ -1,6 +1,10 @@
 # KINO STUDIO — YouTube Uploader & AI Title Studio
 
 <p align="left">
+  🌐 <strong>Ngôn ngữ / Language:</strong> <strong>🇻🇳 Tiếng Việt</strong> · <a href="README.en.md">🇬🇧 English</a>
+</p>
+
+<p align="left">
   <a href="https://github.com/Annguyen011/Youtube_uploads/stargazers"><img src="https://img.shields.io/github/stars/Annguyen011/Youtube_uploads?style=flat-square&logo=github&label=Stars&color=F59E0B" alt="GitHub Stars"></a>
   <a href="https://github.com/Annguyen011/Youtube_uploads/network/members"><img src="https://img.shields.io/github/forks/Annguyen011/Youtube_uploads?style=flat-square&logo=github&label=Forks&color=3B82F6" alt="GitHub Forks"></a>
   <a href="https://github.com/Annguyen011/Youtube_uploads/commits/main"><img src="https://img.shields.io/github/last-commit/Annguyen011/Youtube_uploads?style=flat-square&label=Updated&color=16A34A" alt="Last Commit"></a>
