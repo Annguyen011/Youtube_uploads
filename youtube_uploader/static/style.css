@@ -2961,3 +2961,164 @@ html[data-theme="dark"] .hm-cell.lv1, html[data-theme="dark"] .hm-legend i.lv1 {
 html[data-theme="dark"] .hm-cell.lv2, html[data-theme="dark"] .hm-legend i.lv2 { background: #5a348f; }
 html[data-theme="dark"] .hm-cell.lv3, html[data-theme="dark"] .hm-legend i.lv3 { background: #8142cc; }
 html[data-theme="dark"] .hm-cell.lv4, html[data-theme="dark"] .hm-legend i.lv4 { background: #a855f7; }
+
+/* ==========================================================================
+   Weekly Publishing Plan Card (Lịch đăng hằng tuần — Shorts & Video dài)
+   ========================================================================== */
+.weekly-card {
+  margin: 18px 0 6px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+.wk-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.wk-rate-badge {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #15803d;
+  white-space: nowrap;
+}
+.wk-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.wk-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(76px, 1fr));
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+.wk-day-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.wk-day-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.wk-box {
+  width: 100%;
+  min-height: 92px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 6px;
+  cursor: pointer;
+  user-select: none;
+  transition: transform .1s ease, border-color .15s ease, background .15s ease;
+}
+.wk-box:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+}
+.wk-box.wk-off {
+  background: var(--bg);
+  color: var(--muted);
+}
+.wk-box.wk-short {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+.wk-box.wk-long {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+.wk-dash {
+  font-size: 18px;
+  font-weight: 600;
+  opacity: .55;
+}
+.wk-icon {
+  font-size: 15px;
+  line-height: 1;
+}
+.wk-time-input {
+  width: 72px;
+  padding: 2px 4px !important;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px !important;
+  font-weight: 700;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: inherit !important;
+  border-radius: 6px;
+}
+.wk-time-input:hover,
+.wk-time-input:focus {
+  border-color: currentColor !important;
+  background: rgba(255, 255, 255, .15) !important;
+}
+.wk-kind-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: .88;
+}
+.wk-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.wk-stat-n {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text);
+  margin-top: 2px;
+}
+
+/* Dark Mode khớp ảnh mẫu Dấu Sao */
+html[data-theme="dark"] .weekly-card {
+  background: #14171c;
+  border-color: var(--border);
+}
+html[data-theme="dark"] .wk-rate-badge {
+  background: rgba(22, 163, 74, .22);
+  color: #4ade80;
+}
+html[data-theme="dark"] .wk-box.wk-off {
+  background: #0a0c0f;
+  border-color: #1f242d;
+  color: #64748b;
+}
+html[data-theme="dark"] .wk-box.wk-short {
+  background: #1b2434;
+  border-color: #2b3a55;
+  color: #93c5fd;
+}
+html[data-theme="dark"] .wk-box.wk-long {
+  background: #13281d;
+  border-color: #1e4631;
+  color: #4ade80;
+}
+html[data-theme="dark"] .wk-time-input {
+  color: #f8fafc !important;
+}

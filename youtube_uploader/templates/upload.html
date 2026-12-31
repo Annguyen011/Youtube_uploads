@@ -283,6 +283,40 @@
       </div>
     </div>
 
+    <div class="weekly-card" id="weekly-plan-card">
+      <div class="wk-head">
+        <div>
+          <h4 style="margin:0 0 2px;">📅 Lịch đăng hằng tuần (Tách riêng Shorts &amp; Video dài)</h4>
+          <div class="muted small">Bấm vào từng ngày để đổi chế độ (<strong>Shorts → Dài → Nghỉ</strong>) hoặc sửa giờ. Khi áp dụng, video <strong>Short</strong> tự vào ngày Short, video <strong>Dài</strong> tự vào ngày Dài!</div>
+        </div>
+        <span class="wk-rate-badge" id="wk-rate-badge">4 video/tuần</span>
+      </div>
+
+      <div class="wk-presets">
+        <button type="button" class="btn btn-outline btn-sm wk-preset-btn" data-preset="dau_sao">⭐ Chuẩn 4/tuần (T2·T4·T6 Short + CN Dài)</button>
+        <button type="button" class="btn btn-outline btn-sm wk-preset-btn" data-preset="daily_short">🔥 7/tuần (Short T2→T7 + CN Dài)</button>
+        <button type="button" class="btn btn-outline btn-sm wk-preset-btn" data-preset="long_only">🎬 Chuyên Dài (T4 19:00 + CN 10:00)</button>
+        <button type="button" id="btn-apply-weekly" class="btn btn-primary btn-sm" style="margin-left:auto;">🚀 Áp dụng lịch tuần này</button>
+      </div>
+
+      <div class="wk-days" id="wk-days"></div>
+
+      <div class="wk-stats">
+        <div>
+          <div class="muted small">Video dài/tháng</div>
+          <div class="wk-stat-n" id="wk-long-month">4</div>
+        </div>
+        <div>
+          <div class="muted small">Shorts/tháng</div>
+          <div class="wk-stat-n" id="wk-short-month">12</div>
+        </div>
+        <div>
+          <div class="muted small">Tổng 4 tuần</div>
+          <div class="wk-stat-n" id="wk-total-month">16</div>
+        </div>
+      </div>
+    </div>
+
     <div class="heatmap-card" id="audience-heatmap-card">
       <div class="hm-head">
         <div>
@@ -1369,6 +1403,229 @@
 
   timezoneInput.addEventListener('change', loadAudienceHeatmap);
   loadAudienceHeatmap();
+
+  // ---- Lịch đăng hằng tuần (Tách riêng Shorts & Video dài — giống mẫu đề xuất) ----
+  const WK_STORAGE_KEY = 'kino_weekly_plan_v1';
+  const WK_DAY_LABELS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const WK_PRESETS = {
+    dau_sao: [
+      { type: 'short', time: '19:00' }, // T2
+      { type: 'off',   time: '19:00' }, // T3
+      { type: 'short', time: '19:30' }, // T4
+      { type: 'off',   time: '19:00' }, // T5
+      { type: 'short', time: '19:00' }, // T6
+      { type: 'off',   time: '19:00' }, // T7
+      { type: 'long',  time: '10:00' }, // CN
+    ],
+    daily_short: [
+      { type: 'short', time: '19:00' },
+      { type: 'short', time: '19:00' },
+      { type: 'short', time: '19:30' },
+      { type: 'short', time: '19:00' },
+      { type: 'short', time: '19:00' },
+      { type: 'short', time: '20:00' },
+      { type: 'long',  time: '10:00' },
+    ],
+    long_only: [
+      { type: 'off',  time: '19:00' },
+      { type: 'off',  time: '19:00' },
+      { type: 'long', time: '19:00' },
+      { type: 'off',  time: '19:00' },
+      { type: 'off',  time: '19:00' },
+      { type: 'off',  time: '19:00' },
+      { type: 'long', time: '10:00' },
+    ],
+  };
+
+  let weeklyPlan = (() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(WK_STORAGE_KEY) || 'null');
+      if (Array.isArray(saved) && saved.length === 7) return saved;
+    } catch (e) {}
+    return WK_PRESETS.dau_sao.map(x => ({ ...x }));
+  })();
+
+  const wkDaysEl = document.getElementById('wk-days');
+  const wkRateBadge = document.getElementById('wk-rate-badge');
+  const wkLongMonth = document.getElementById('wk-long-month');
+  const wkShortMonth = document.getElementById('wk-short-month');
+  const wkTotalMonth = document.getElementById('wk-total-month');
+  const btnApplyWeekly = document.getElementById('btn-apply-weekly');
+
+  function saveWeeklyPlan() {
+    try { localStorage.setItem(WK_STORAGE_KEY, JSON.stringify(weeklyPlan)); } catch (e) {}
+  }
+
+  function renderWeeklyPlan() {
+    if (!wkDaysEl) return;
+    wkDaysEl.innerHTML = '';
+    let shortsWk = 0;
+    let longsWk = 0;
+
+    weeklyPlan.forEach((slot, dayIdx) => {
+      if (slot.type === 'short') shortsWk += 1;
+      if (slot.type === 'long') longsWk += 1;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'wk-day-col';
+
+      const dayTitle = document.createElement('div');
+      dayTitle.className = 'wk-day-label';
+      dayTitle.textContent = WK_DAY_LABELS[dayIdx];
+      wrap.appendChild(dayTitle);
+
+      const box = document.createElement('div');
+      box.className = 'wk-box wk-' + slot.type;
+      box.title = 'Bấm để chuyển chế độ: Shorts → Dài → Nghỉ';
+
+      if (slot.type === 'off') {
+        const dash = document.createElement('div');
+        dash.className = 'wk-dash';
+        dash.textContent = '—';
+        box.appendChild(dash);
+      } else {
+        const icon = document.createElement('div');
+        icon.className = 'wk-icon';
+        icon.textContent = slot.type === 'short' ? '📱' : '▶️';
+        box.appendChild(icon);
+
+        const timeInput = document.createElement('input');
+        timeInput.type = 'time';
+        timeInput.className = 'wk-time-input';
+        timeInput.value = slot.time || (slot.type === 'long' ? '10:00' : '19:00');
+        timeInput.addEventListener('click', e => e.stopPropagation());
+        timeInput.addEventListener('change', () => {
+          slot.time = timeInput.value || '19:00';
+          saveWeeklyPlan();
+        });
+        box.appendChild(timeInput);
+
+        const kindLbl = document.createElement('div');
+        kindLbl.className = 'wk-kind-lbl';
+        kindLbl.textContent = slot.type === 'short' ? 'Shorts' : 'Dài';
+        box.appendChild(kindLbl);
+      }
+
+      box.addEventListener('click', () => {
+        const nextType = slot.type === 'off' ? 'short' : (slot.type === 'short' ? 'long' : 'off');
+        slot.type = nextType;
+        if (nextType === 'long' && !slot.time) slot.time = '10:00';
+        if (nextType === 'short' && !slot.time) slot.time = '19:00';
+        saveWeeklyPlan();
+        renderWeeklyPlan();
+      });
+
+      wrap.appendChild(box);
+      wkDaysEl.appendChild(wrap);
+    });
+
+    const perWeek = shortsWk + longsWk;
+    if (wkRateBadge) wkRateBadge.textContent = `${perWeek} video/tuần`;
+    if (wkLongMonth) wkLongMonth.textContent = String(longsWk * 4);
+    if (wkShortMonth) wkShortMonth.textContent = String(shortsWk * 4);
+    if (wkTotalMonth) wkTotalMonth.textContent = String(perWeek * 4);
+  }
+
+  document.querySelectorAll('.wk-preset-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.preset;
+      if (!WK_PRESETS[key]) return;
+      weeklyPlan = WK_PRESETS[key].map(x => ({ ...x }));
+      saveWeeklyPlan();
+      renderWeeklyPlan();
+    });
+  });
+
+  function generateWeeklySlotsForType(targetType, count, startDateStr, floorKey) {
+    // targetType: 'short' | 'long' | 'any'
+    const matchingDays = new Map();
+    weeklyPlan.forEach((slot, dIdx) => {
+      if (slot.type === 'off') return;
+      if (targetType === 'any' || slot.type === targetType) {
+        matchingDays.set(dIdx, slot.time || '19:00');
+      }
+    });
+    // Nếu chưa có ngày riêng cho loại video này -> fallback dùng mọi ngày đang bật trong tuần
+    if (!matchingDays.size && targetType !== 'any') {
+      weeklyPlan.forEach((slot, dIdx) => {
+        if (slot.type !== 'off') matchingDays.set(dIdx, slot.time || '19:00');
+      });
+    }
+    if (!matchingDays.size) return [];
+
+    const floorDate = floorKey.slice(0, 10);
+    const firstDate = (!startDateStr || startDateStr < floorDate) ? floorDate : startDateStr;
+    const out = [];
+    for (let offset = 0; out.length < count && offset < 366; offset++) {
+      const dateStr = addDays(firstDate, offset);
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const pyDow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+      if (!matchingDays.has(pyDow)) continue;
+      const cand = `${dateStr}T${matchingDays.get(pyDow)}`;
+      if (cand > floorKey) out.push(cand);
+    }
+    return out;
+  }
+
+  if (btnApplyWeekly) {
+    btnApplyWeekly.addEventListener('click', async () => {
+      const rows = getSelectedRows();
+      if (!rows.length) {
+        alert('Hãy chọn ít nhất 1 video trước khi áp dụng lịch đăng hằng tuần.');
+        return;
+      }
+      const now = zonedParts();
+      let floorKey = `${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}`;
+      if (autoBaseMode.value === 'posted' || autoBaseMode.value === 'scheduled') {
+        try {
+          await ensureChannelVideos();
+          const selected = (channelVideos || []).find(v => v.id === autoBaseVideo.value);
+          if (selected) {
+            const afterKey = isoToZonedKey(selected.time);
+            if (afterKey && afterKey > floorKey) floorKey = afterKey;
+          }
+        } catch (e) {}
+      }
+      const startDate = autoBaseMode.value === 'date' ? autoStartDateInput.value : null;
+
+      const shortRows = [];
+      const longRows = [];
+      rows.forEach(row => {
+        if (row.dataset.kind === 'long') longRows.push(row);
+        else shortRows.push(row);
+      });
+
+      const shortSlots = generateWeeklySlotsForType('short', shortRows.length, startDate, floorKey);
+      const longSlots = generateWeeklySlotsForType('long', longRows.length, startDate, floorKey);
+
+      if (!shortSlots.length && !longSlots.length) {
+        alert('Lịch hằng tuần đang để trống tất cả các ngày. Hãy bấm chọn ít nhất 1 ngày!');
+        return;
+      }
+
+      shortRows.forEach((row, i) => {
+        const inp = row.querySelector('.vr-schedule');
+        if (inp && shortSlots[i]) inp.value = shortSlots[i];
+      });
+      longRows.forEach((row, i) => {
+        const inp = row.querySelector('.vr-schedule');
+        if (inp && longSlots[i]) inp.value = longSlots[i];
+      });
+
+      const curMode = document.querySelector('input[name="schedule_mode"]:checked')?.value;
+      if (curMode === 'now') {
+        document.getElementById('rm-yt').checked = true;
+        applyScheduleVisibility();
+      }
+      const summaryParts = [];
+      if (shortRows.length) summaryParts.push(`${shortRows.length} Short`);
+      if (longRows.length) summaryParts.push(`${longRows.length} Long`);
+      genStatus.textContent = `✅ Đã áp dụng lịch đăng hằng tuần cho ${summaryParts.join(' + ')} (Short → ngày Short, Long → ngày Dài).`;
+      scheduleSave();
+    });
+  }
+
+  renderWeeklyPlan();
 
   // Chỉ hiện/ẩn bảng giờ nhanh (giờ riêng từng video luôn hiển thị)
   function applyScheduleVisibility() {
