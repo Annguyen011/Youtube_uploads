@@ -2809,3 +2809,155 @@ html[data-theme="dark"] .shorts-strip-wrap {
   background: #111318;
   display: block;
 }
+
+/* ==========================================================================
+   Audience Activity 7x24 Heatmap (YouTube Studio style + Interactive Picker)
+   ========================================================================== */
+.heatmap-card {
+  margin: 18px 0 6px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+.hm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.hm-suggest-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.hm-top-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hm-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(168, 85, 247, .45);
+  background: rgba(168, 85, 247, .12);
+  color: #7e22ce;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform .1s, background .12s, border-color .12s;
+}
+.hm-chip:hover {
+  transform: translateY(-1px);
+  background: rgba(168, 85, 247, .22);
+  border-color: #9333ea;
+}
+.hm-target-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  margin-bottom: 14px;
+}
+.hm-grid-wrap {
+  overflow-x: auto;
+}
+.hm-grid {
+  display: grid;
+  grid-template-columns: 52px repeat(7, minmax(38px, 1fr));
+  gap: 4px 6px;
+  align-items: center;
+  min-width: 440px;
+}
+.hm-col-head {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  padding-bottom: 4px;
+}
+.hm-row-head {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-align: right;
+  padding-right: 6px;
+  height: 14px;
+  line-height: 14px;
+}
+.hm-cell {
+  height: 14px;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  padding: 0;
+  transition: transform .08s ease, box-shadow .12s ease;
+}
+.hm-cell:hover {
+  transform: scale(1.06);
+  box-shadow: 0 0 0 2px #22c55e;
+  z-index: 2;
+}
+.hm-cell.peak {
+  box-shadow: inset 0 0 0 1.5px #22c55e;
+}
+.hm-cell.picked {
+  box-shadow: 0 0 0 2px #16a34a, 0 0 10px rgba(34, 197, 94, .45);
+  z-index: 3;
+}
+/* 5 mức độ tím giống YouTube Studio (Light mode) */
+.hm-cell.lv0, .hm-legend i.lv0 { background: #ede9fe; }
+.hm-cell.lv1, .hm-legend i.lv1 { background: #ddd6fe; }
+.hm-cell.lv2, .hm-legend i.lv2 { background: #c084fc; }
+.hm-cell.lv3, .hm-legend i.lv3 { background: #a855f7; }
+.hm-cell.lv4, .hm-legend i.lv4 { background: #7e22ce; }
+
+.hm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.hm-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.hm-legend i {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+}
+
+/* Dark mode khớp y hệt ảnh YouTube Studio */
+html[data-theme="dark"] .heatmap-card {
+  background: #14171c;
+  border-color: var(--border);
+}
+html[data-theme="dark"] .hm-chip {
+  background: rgba(168, 85, 247, .2);
+  border-color: rgba(192, 132, 252, .45);
+  color: #e9d5ff;
+}
+html[data-theme="dark"] .hm-chip:hover {
+  background: rgba(168, 85, 247, .34);
+}
+html[data-theme="dark"] .hm-cell.lv0, html[data-theme="dark"] .hm-legend i.lv0 { background: #221d2d; }
+html[data-theme="dark"] .hm-cell.lv1, html[data-theme="dark"] .hm-legend i.lv1 { background: #362552; }
+html[data-theme="dark"] .hm-cell.lv2, html[data-theme="dark"] .hm-legend i.lv2 { background: #5a348f; }
+html[data-theme="dark"] .hm-cell.lv3, html[data-theme="dark"] .hm-legend i.lv3 { background: #8142cc; }
+html[data-theme="dark"] .hm-cell.lv4, html[data-theme="dark"] .hm-legend i.lv4 { background: #a855f7; }

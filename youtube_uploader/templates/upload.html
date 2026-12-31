@@ -283,6 +283,44 @@
       </div>
     </div>
 
+    <div class="heatmap-card" id="audience-heatmap-card">
+      <div class="hm-head">
+        <div>
+          <h4 style="margin:0 0 2px;">📊 Thời điểm người xem hoạt động &amp; Gợi ý giờ đăng</h4>
+          <div class="muted small" id="hm-source-note">Đang tải dữ liệu khung giờ người xem…</div>
+        </div>
+        <button type="button" id="btn-apply-peak-all" class="btn btn-secondary btn-sm">✨ Tự xếp vào giờ vàng đông nhất</button>
+      </div>
+
+      <div class="hm-suggest-wrap">
+        <span class="small muted" style="font-weight:600;">🔥 Giờ vàng gợi ý:</span>
+        <div id="hm-top-chips" class="hm-top-chips"></div>
+      </div>
+
+      <div class="hm-target-bar">
+        <label for="hm-target-video" class="small" style="margin:0;font-weight:600;">🎯 Đăng thủ công — chọn video cần gán giờ:</label>
+        <select id="hm-target-video" style="max-width:320px;padding:6px 10px;font-size:13px;">
+          <option value="__ALL__">Tất cả video đang chọn</option>
+        </select>
+        <span class="muted small">Bấm vào <strong>bất kỳ ô giờ nào</strong> trên biểu đồ bên dưới để đặt đúng ngày/giờ đó ngay!</span>
+      </div>
+
+      <div class="hm-grid-wrap">
+        <div class="hm-grid" id="hm-grid"></div>
+      </div>
+
+      <div class="hm-footer">
+        <div class="hm-legend">
+          <span>Ít người xem</span>
+          <i class="lv0"></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i><i class="lv4"></i>
+          <span>Nhiều người xem</span>
+        </div>
+        <div class="small" id="hm-hover-info" style="font-family:var(--font-mono);color:var(--muted);">
+          Di chuột hoặc bấm vào 1 ô để chọn giờ đăng
+        </div>
+      </div>
+    </div>
+
     <div class="submit-bar">
       <button type="button" class="btn btn-outline" id="reset-btn">↺ Đặt lại</button>
       <button type="submit" class="btn btn-primary btn-lg" id="submit-btn">🚀 Đăng 0 video</button>
@@ -622,6 +660,13 @@
   const selectedUploadCountEl = document.getElementById('selected-upload-count');
   const btnSelectAll = document.getElementById('btn-select-all');
   const btnUnselectAll = document.getElementById('btn-unselect-all');
+  const hmGrid = document.getElementById('hm-grid');
+  const hmSourceNote = document.getElementById('hm-source-note');
+  const hmTopChips = document.getElementById('hm-top-chips');
+  const hmTargetVideo = document.getElementById('hm-target-video');
+  const hmHoverInfo = document.getElementById('hm-hover-info');
+  const btnApplyPeakAll = document.getElementById('btn-apply-peak-all');
+  let audienceData = null;
   const uploadFilterInput = document.getElementById('upload-filter');
   const resetBtn = document.getElementById('reset-btn');
   const restoreNote = document.getElementById('restore-note');
@@ -1128,7 +1173,202 @@
     if (selectedUploadCountEl) selectedUploadCountEl.textContent = `${selected}/${total}`;
     if (selectAllUploadCb) selectAllUploadCb.checked = total > 0 && selected === total;
     submitBtn.textContent = '🚀 Đăng ' + selected + ' video';
+    syncHeatmapVideoOptions();
   }
+
+  // ---- Biểu đồ 7x24 Thời điểm người xem hoạt động & chọn vùng giờ thủ công ----
+  function syncHeatmapVideoOptions() {
+    if (!hmTargetVideo) return;
+    const prev = hmTargetVideo.value;
+    const rows = Array.from(videoList.querySelectorAll('.video-row'));
+    hmTargetVideo.innerHTML = '<option value="__ALL__">Tất cả video đang chọn (' + getSelectedRows().length + ')</option>';
+    rows.forEach((row, idx) => {
+      const opt = document.createElement('option');
+      opt.value = row.dataset.filename;
+      opt.textContent = `${idx + 1}. ${row.dataset.filename}`;
+      hmTargetVideo.appendChild(opt);
+    });
+    if (Array.from(hmTargetVideo.options).some(o => o.value === prev)) {
+      hmTargetVideo.value = prev;
+    }
+  }
+
+  // Tính ngày/giờ tương lai gần nhất khớp với (dayOfWeek: 0=T2..6=CN, hour: 0..23)
+  function nextDateTimeForSlot(dayIdx, hour) {
+    const now = zonedParts();
+    const nowKey = `${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}`;
+    const todayStr = `${now.year}-${now.month}-${now.day}`;
+    const hh = String(hour).padStart(2, '0') + ':00';
+    for (let offset = 0; offset <= 14; offset++) {
+      const dateStr = addDays(todayStr, offset);
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const jsDow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=CN..6=T7
+      const pyDow = (jsDow + 6) % 7; // 0=T2..6=CN
+      const candidate = `${dateStr}T${hh}`;
+      if (pyDow === dayIdx && candidate > nowKey) {
+        return candidate;
+      }
+    }
+    return `${addDays(todayStr, 1)}T${hh}`;
+  }
+
+  function applySlotToTarget(dayIdx, hour, dayLabel) {
+    const rows = getSelectedRows();
+    if (!rows.length) {
+      alert('Hãy chọn ít nhất 1 video trước rồi bấm vào khung giờ trên biểu đồ.');
+      return;
+    }
+    const targetVal = hmTargetVideo ? hmTargetVideo.value : '__ALL__';
+    const dtVal = nextDateTimeForSlot(dayIdx, hour);
+    let appliedCount = 0;
+    rows.forEach((row) => {
+      if (targetVal !== '__ALL__' && row.dataset.filename !== targetVal) return;
+      const inp = row.querySelector('.vr-schedule');
+      if (inp) {
+        inp.value = dtVal;
+        appliedCount += 1;
+      }
+    });
+    // Đảm bảo bật chế độ đặt lịch nếu đang ở "Đăng ngay"
+    const curMode = document.querySelector('input[name="schedule_mode"]:checked')?.value;
+    if (curMode === 'now') {
+      document.getElementById('rm-yt').checked = true;
+      applyScheduleVisibility();
+    }
+    // Highlight ô vừa chọn trên heatmap
+    if (hmGrid) {
+      hmGrid.querySelectorAll('.hm-cell.picked').forEach(el => el.classList.remove('picked'));
+      const cellEl = hmGrid.querySelector(`.hm-cell[data-day="${dayIdx}"][data-hour="${hour}"]`);
+      if (cellEl) cellEl.classList.add('picked');
+    }
+    const targetDesc = targetVal === '__ALL__' ? `${appliedCount} video` : targetVal;
+    if (hmHoverInfo) {
+      hmHoverInfo.textContent = `✅ Đã gán ${dayLabel} ${String(hour).padStart(2, '0')}:00 (${formatZonedKey(dtVal)}) cho ${targetDesc}`;
+    }
+    genStatus.textContent = `✅ Đã đặt lịch ${dayLabel} ${String(hour).padStart(2, '0')}:00 (${formatZonedKey(dtVal)}) cho ${targetDesc}.`;
+    scheduleSave();
+  }
+
+  function renderAudienceHeatmap(data) {
+    if (!hmGrid || !data || !data.grid) return;
+    audienceData = data;
+    if (hmSourceNote) hmSourceNote.textContent = data.source_note || '';
+
+    const peakSet = new Set((data.top_slots || []).slice(0, 3).map(s => `${s.day}:${s.hour}`));
+
+    // Top gợi ý giờ vàng dạng chip bấm 1 chạm
+    if (hmTopChips) {
+      hmTopChips.innerHTML = '';
+      (data.top_slots || []).forEach(slot => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'hm-chip';
+        const viewsTxt = slot.avg_views != null ? ` • ~${slot.avg_views.toLocaleString()} view` : ` • ${slot.score}%`;
+        btn.textContent = `${slot.day_label} ${slot.time}${viewsTxt}`;
+        btn.title = 'Bấm để gán khung giờ vàng này cho video đang chọn';
+        btn.addEventListener('click', () => applySlotToTarget(slot.day, slot.hour, slot.day_label));
+        hmTopChips.appendChild(btn);
+      });
+    }
+
+    // Dựng lưới 7 cột (T2..CN) x 24 hàng (00:00..23:00) giống YouTube Studio
+    hmGrid.innerHTML = '';
+    const corner = document.createElement('div');
+    corner.className = 'hm-col-head';
+    hmGrid.appendChild(corner);
+    (data.days || ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']).forEach(dLabel => {
+      const th = document.createElement('div');
+      th.className = 'hm-col-head';
+      th.textContent = dLabel;
+      hmGrid.appendChild(th);
+    });
+
+    for (let h = 0; h < 24; h++) {
+      const timeCell = document.createElement('div');
+      timeCell.className = 'hm-row-head';
+      timeCell.textContent = (h % 3 === 0) ? `${String(h).padStart(2, '0')}:00` : '';
+      hmGrid.appendChild(timeCell);
+
+      for (let d = 0; d < 7; d++) {
+        const info = data.grid[d][h];
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = `hm-cell lv${info.level}` + (peakSet.has(`${d}:${h}`) ? ' peak' : '');
+        cell.dataset.day = String(d);
+        cell.dataset.hour = String(h);
+        const levelText = ['Ít người xem', 'Trung bình thấp', 'Khá đông', 'Đông người xem', 'Rất đông người xem'][info.level] || '';
+        const viewsNote = info.avg_views != null ? ` • ~${info.avg_views.toLocaleString()} lượt xem TB` : '';
+        const tip = `${info.day_label} ${info.time} — ${levelText} (${info.score}%${viewsNote})`;
+        cell.title = tip;
+        cell.setAttribute('aria-label', tip);
+        cell.addEventListener('mouseenter', () => {
+          if (hmHoverInfo) hmHoverInfo.textContent = tip;
+        });
+        cell.addEventListener('click', () => applySlotToTarget(d, h, info.day_label));
+        hmGrid.appendChild(cell);
+      }
+    }
+  }
+
+  async function loadAudienceHeatmap() {
+    if (!hmGrid) return;
+    try {
+      const tz = encodeURIComponent(timezoneInput.value || 'Asia/Ho_Chi_Minh');
+      const res = await fetch('/api/audience-activity?timezone=' + tz);
+      const data = await res.json();
+      if (data && data.ok) renderAudienceHeatmap(data);
+    } catch (e) {
+      if (hmSourceNote) hmSourceNote.textContent = 'Không tải được biểu đồ khung giờ.';
+    }
+  }
+
+  if (btnApplyPeakAll) {
+    btnApplyPeakAll.addEventListener('click', () => {
+      const rows = getSelectedRows();
+      if (!rows.length) {
+        alert('Hãy chọn ít nhất 1 video trước.');
+        return;
+      }
+      const peaks = (audienceData && audienceData.top_slots && audienceData.top_slots.length)
+        ? audienceData.top_slots
+        : [{ day: 5, hour: 20 }, { day: 6, hour: 10 }, { day: 4, hour: 20 }, { day: 2, hour: 20 }];
+      // Sinh các mốc giờ vàng tăng dần theo thời gian thực
+      const candidates = [];
+      const now = zonedParts();
+      const nowKey = `${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}`;
+      const todayStr = `${now.year}-${now.month}-${now.day}`;
+      const peakHoursByDay = new Map();
+      peaks.forEach(p => {
+        if (!peakHoursByDay.has(p.day)) peakHoursByDay.set(p.day, []);
+        peakHoursByDay.get(p.day).push(p.hour);
+      });
+      for (let offset = 0; candidates.length < rows.length && offset < 120; offset++) {
+        const dateStr = addDays(todayStr, offset);
+        const [y, m, d] = dateStr.split('-').map(Number);
+        const pyDow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7;
+        const hrs = (peakHoursByDay.get(pyDow) || [19, 20]).slice().sort((a, b) => a - b);
+        for (const hr of hrs) {
+          const cand = `${dateStr}T${String(hr).padStart(2, '0')}:00`;
+          if (cand > nowKey) candidates.push(cand);
+          if (candidates.length >= rows.length) break;
+        }
+      }
+      rows.forEach((row, i) => {
+        const inp = row.querySelector('.vr-schedule');
+        if (inp && candidates[i]) inp.value = candidates[i];
+      });
+      const curMode = document.querySelector('input[name="schedule_mode"]:checked')?.value;
+      if (curMode === 'now') {
+        document.getElementById('rm-yt').checked = true;
+        applyScheduleVisibility();
+      }
+      genStatus.textContent = `✅ Đã tự xếp ${rows.length} video vào các khung giờ vàng đông người xem nhất (bắt đầu ${formatZonedKey(candidates[0] || '')}).`;
+      scheduleSave();
+    });
+  }
+
+  timezoneInput.addEventListener('change', loadAudienceHeatmap);
+  loadAudienceHeatmap();
 
   // Chỉ hiện/ẩn bảng giờ nhanh (giờ riêng từng video luôn hiển thị)
   function applyScheduleVisibility() {

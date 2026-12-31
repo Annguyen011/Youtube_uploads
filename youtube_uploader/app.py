@@ -1349,6 +1349,130 @@ def probe_batch():
     return jsonify({"ok": True, "results": results})
 
 
+# Đường cong hoạt động người xem YouTube nền (0..100) theo giờ 0..23
+# Tách ngày thường (T2-T6) và cuối tuần (T7-CN)
+_WEEKDAY_CURVE = [
+    18, 12, 8, 6, 7, 14, 28, 45, 52, 48, 50, 66,
+    72, 60, 50, 48, 55, 68, 82, 92, 96, 86, 62, 36,
+]
+_WEEKEND_CURVE = [
+    26, 18, 12, 8, 8, 14, 26, 46, 68, 86, 98, 94,
+    84, 74, 68, 66, 72, 80, 88, 95, 100, 90, 70, 44,
+]
+_DAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+
+
+@app.route("/api/audience-activity")
+def api_audience_activity():
+    """Trả về ma trận 7x24 (T2..CN x 00:00..23:00) mức độ người xem & top giờ vàng gợi ý.
+
+    Tự kết hợp dữ liệu lượt xem thực tế từ các video đã đăng trên kênh (nếu có)
+    với đường cong khung giờ vàng chuẩn theo múi giờ đã chọn.
+    """
+    tz_name = request.args.get("timezone", "Asia/Ho_Chi_Minh")
+    tz = _resolve_tz(tz_name)
+
+    # Khởi tạo ma trận 7 ngày x 24 giờ từ đường cong chuẩn
+    grid = [
+        list(_WEEKEND_CURVE if day >= 5 else _WEEKDAY_CURVE)
+        for day in range(7)
+    ]
+    real_views = [[[] for _ in range(24)] for _ in range(7)]
+    sample_videos = 0
+
+    if yt_upload.is_authenticated():
+        try:
+            videos = yt_upload.list_channel_videos(limit=None, include_private=False)
+            for v in videos:
+                views = int(v.get("views") or 0)
+                dt = yt_upload._parse_rfc3339(v.get("time"))
+                if not dt:
+                    continue
+                local_dt = dt.astimezone(tz)
+                real_views[local_dt.weekday()][local_dt.hour].append(views)
+                sample_videos += 1
+        except Exception as exc:  # noqa: BLE001
+            app.logger.warning("Không tải được dữ liệu lượt xem kênh cho heatmap: %s", exc)
+
+    # Tính trung bình lượt xem thực tế từng ô và pha trộn với đường cong chuẩn
+    avg_views_grid = [[None for _ in range(24)] for _ in range(7)]
+    all_avgs = []
+    for d in range(7):
+        for h in range(24):
+            arr = real_views[d][h]
+            if arr:
+                avg_v = int(sum(arr) / len(arr))
+                avg_views_grid[d][h] = avg_v
+                all_avgs.append(avg_v)
+
+    has_channel_data = sample_videos >= 8 and bool(all_avgs) and max(all_avgs) > 0
+    if has_channel_data:
+        max_v = max(all_avgs)
+        for d in range(7):
+            for h in range(24):
+                if avg_views_grid[d][h] is not None:
+                    real_score = min(100, int(round((avg_views_grid[d][h] / max_v) * 100)))
+                    # Pha trộn 65% dữ liệu thực kênh + 35% chuẩn khung giờ vàng để mượt
+                    grid[d][h] = int(round(real_score * 0.65 + grid[d][h] * 0.35))
+
+    # Gán level 0..4 để tô màu tím 5 bậc giống YouTube Studio
+    cells = []
+    flat = []
+    for d in range(7):
+        row = []
+        for h in range(24):
+            score = grid[d][h]
+            if score >= 85:
+                level = 4
+            elif score >= 68:
+                level = 3
+            elif score >= 48:
+                level = 2
+            elif score >= 28:
+                level = 1
+            else:
+                level = 0
+            cell = {
+                "day": d,
+                "day_label": _DAY_LABELS[d],
+                "hour": h,
+                "time": f"{h:02d}:00",
+                "score": score,
+                "level": level,
+                "avg_views": avg_views_grid[d][h],
+            }
+            row.append(cell)
+            flat.append(cell)
+        cells.append(row)
+
+    # Top 6 khung giờ vàng (ưu tiên rải đều các ngày khác nhau nếu điểm gần nhau)
+    flat.sort(key=lambda c: c["score"], reverse=True)
+    top_slots = []
+    seen_days = {}
+    for c in flat:
+        if seen_days.get(c["day"], 0) >= 2:
+            continue
+        top_slots.append(c)
+        seen_days[c["day"]] = seen_days.get(c["day"], 0) + 1
+        if len(top_slots) >= 6:
+            break
+
+    return jsonify({
+        "ok": True,
+        "timezone": tz_name,
+        "has_channel_data": has_channel_data,
+        "sample_videos": sample_videos,
+        "source_note": (
+            f"Dữ liệu kết hợp từ hiệu suất thực tế {sample_videos} video trên kênh bạn"
+            if has_channel_data
+            else "Biểu đồ khung giờ vàng YouTube theo múi giờ đã chọn (sẽ tự cá nhân hóa khi kênh có nhiều video hơn)"
+        ),
+        "days": _DAY_LABELS,
+        "grid": cells,
+        "top_slots": top_slots,
+    })
+
+
 @app.route("/channel-videos")
 def channel_videos():
     """Danh sách video đã đăng / đã đặt lịch để chọn mốc lên lịch tự động."""
