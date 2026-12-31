@@ -461,7 +461,9 @@ def list_channel_videos(limit: int = 50, include_private: bool = False,
             privacy = status.get("privacyStatus", "")
 
             publish_dt = _parse_rfc3339(publish_at)
-            if publish_dt and publish_dt > now:
+            # Video riêng tư có publishAt luôn là video đang đặt lịch trên YouTube
+            # (tránh sót nếu đồng hồ máy tính lệch múi giờ/ngày so với server YouTube).
+            if publish_dt and (publish_dt > now or privacy == "private"):
                 ref_time = publish_at
                 state = "scheduled"
             elif privacy in ("public", "unlisted"):

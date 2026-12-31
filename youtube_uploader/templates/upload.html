@@ -141,9 +141,12 @@
           <option value="scheduled">Sau video đã đặt lịch</option>
         </select>
         <div id="auto-base-video-wrap" style="margin-top:8px; display:none;">
-          <select id="auto-base-video">
-            <option value="">— Chọn video —</option>
-          </select>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="auto-base-video" style="flex:1;">
+              <option value="">— Chọn video —</option>
+            </select>
+            <button type="button" id="btn-refresh-channel-videos" class="btn btn-outline btn-sm" title="Tải lại danh sách video mới nhất từ kênh YouTube đang kết nối">🔄 Tải lại</button>
+          </div>
           <small class="muted" id="auto-base-hint">Lịch mới sẽ bắt đầu sau thời điểm video được chọn.</small>
         </div>
       </div>
@@ -2261,15 +2264,20 @@
     }
   });
 
+  let channelVideosName = '';
+  const btnRefreshChannelVideos = document.getElementById('btn-refresh-channel-videos');
+
   // ---- Tải danh sách video đã đăng / đã đặt lịch của kênh ----
   async function ensureChannelVideos(force = false) {
     if (channelVideos && !force) return channelVideos;
     genStatus.textContent = '⏳ Đang tải danh sách video của kênh...';
     try {
-      const res = await fetch('/channel-videos');
+      const url = force ? '/channel-videos?refresh=1' : '/channel-videos';
+      const res = await fetch(url, { cache: 'no-store' });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || 'Không tải được danh sách video.');
       channelVideos = data.videos || [];
+      channelVideosName = data.channel || '';
       return channelVideos;
     } finally {
       genStatus.textContent = '';
@@ -2281,7 +2289,8 @@
     const list = (channelVideos || []).filter(v => v.status === status);
     autoBaseVideo.innerHTML = '<option value="">— Chọn video —</option>';
     if (!list.length) {
-      autoBaseVideo.innerHTML = '<option value="">(Không có video phù hợp)</option>';
+      const chNote = channelVideosName ? ` trên kênh "${channelVideosName}"` : '';
+      autoBaseVideo.innerHTML = `<option value="">(Không có video phù hợp${chNote})</option>`;
       return;
     }
     list.forEach(v => {
@@ -2291,6 +2300,10 @@
       autoBaseVideo.appendChild(opt);
     });
     if (list.some(v => v.id === current)) autoBaseVideo.value = current;
+  }
+
+  if (btnRefreshChannelVideos) {
+    btnRefreshChannelVideos.addEventListener('click', () => updateAutoBaseUI(true));
   }
 
   async function updateAutoBaseUI(force = false) {

@@ -1702,8 +1702,11 @@ def channel_videos():
     """Danh sách video đã đăng / đã đặt lịch để chọn mốc lên lịch tự động."""
     if not yt_upload.is_authenticated():
         return jsonify({"error": "Chưa đăng nhập tài khoản YouTube."}), 401
+    force_refresh = request.args.get("refresh") in ("1", "true", "yes")
     try:
-        videos = yt_upload.list_channel_videos()
+        videos = yt_upload.list_channel_videos(
+            limit=200, include_private=False, force_refresh=force_refresh
+        )
     except yt_upload.YouTubeError as e:
         return jsonify({"error": str(e)}), 500
     except Exception as e:  # noqa: BLE001
