@@ -403,13 +403,17 @@
 <div class="upload-overlay" id="upload-overlay" aria-live="polite">
   <div class="upload-modal">
     <div class="upload-modal-head">
-      <span class="upload-spinner"></span>
+      <span class="upload-spinner" id="upload-spinner"></span>
       <h3 id="upload-title">Đang tải video lên YouTube…</h3>
       <button type="button" class="upload-min-btn" id="upload-minimize" title="Thu nhỏ xuống góc màn hình">−</button>
     </div>
     <div class="upload-bar">
       <div class="upload-bar-fill" id="upload-bar-fill" style="width:0%"></div>
-      <span class="upload-rocket" id="upload-rocket">🚀</span>
+      <span class="upload-rocket" id="upload-rocket" aria-hidden="true">
+        <span class="rocket-smoke"><i></i><i></i><i></i></span>
+        <span class="rocket-flame"></span>
+        <span class="rocket-emoji">🚀</span>
+      </span>
     </div>
     <div class="upload-meta">
       <span class="upload-percent" id="upload-percent">0%</span>
@@ -708,6 +712,7 @@
   const uploadForm = document.getElementById('upload-form');
   const overlay = document.getElementById('upload-overlay');
   const ovTitle = document.getElementById('upload-title');
+  const ovSpinner = document.getElementById('upload-spinner');
   const ovBarFill = document.getElementById('upload-bar-fill');
   const ovRocket = document.getElementById('upload-rocket');
   const ovPercent = document.getElementById('upload-percent');
@@ -2401,7 +2406,9 @@
   function setProgress(pct) {
     pct = Math.max(0, Math.min(100, Number(pct) || 0));
     ovBarFill.style.width = pct + '%';
-    ovRocket.style.left = pct + '%';
+    // Giữ mũi tên lửa nằm gọn trong thanh tiến trình (không bị tràn viền phải ở 100%)
+    ovRocket.style.left = Math.min(97, Math.max(3, pct)) + '%';
+    ovRocket.classList.toggle('flying', pct > 0 && pct < 100);
   }
 
   // --- Thu nhỏ / mở rộng giống Google Drive ---
@@ -2455,6 +2462,12 @@
       ovSteps.appendChild(li);
     });
     setProgress(0);
+    if (ovSpinner) {
+      ovSpinner.className = 'upload-spinner';
+      ovSpinner.textContent = '';
+    }
+    ovRocket.classList.remove('done');
+    ovRocket.classList.add('flying');
     ovPercent.textContent = '0%';
     ovFile.textContent = '';
     ovTitle.textContent = 'Đang tải tệp lên máy chủ…';
@@ -2599,6 +2612,8 @@
 
   function finishOverlay(data) {
     setProgress(100);
+    ovRocket.classList.remove('flying');
+    ovRocket.classList.add('done');
     ovPercent.textContent = '100%';
     ovFile.textContent = '';
     ovHint.style.display = 'none';
@@ -2609,11 +2624,15 @@
     const delFailed = data.cleanup_failed || 0;
     const allOk = fail === 0;
     const locallyScheduled = data.mode === 'local';
+    if (ovSpinner) {
+      ovSpinner.className = 'upload-spinner ' + (allOk ? 'is-done' : 'is-warn');
+      ovSpinner.textContent = allOk ? '✓' : '!';
+    }
     ovTitle.textContent = locallyScheduled
-      ? (allOk ? '✅ Đã xếp lịch cục bộ' : '⚠️ Xếp lịch hoàn tất (có lỗi)')
+      ? (allOk ? 'Đã xếp lịch cục bộ' : 'Xếp lịch hoàn tất (có lỗi)')
       : (allOk
-        ? (data.cleanup_enabled && deleted ? '🎉 Đăng & xóa file thành công!' : '🎉 Đăng thành công!')
-        : '⚠️ Hoàn tất (có video lỗi)');
+        ? (data.cleanup_enabled && deleted ? 'Đăng & xóa file thành công!' : 'Đăng video thành công!')
+        : 'Hoàn tất (có video lỗi)');
     setMini(
       100,
       locallyScheduled
@@ -2631,7 +2650,7 @@
     summary.textContent = locallyScheduled
       ? `Đã xếp lịch cục bộ ${ok}/${data.total} video. Chúng chưa được upload lên YouTube; ứng dụng phải chạy đến giờ đã đặt.`
       : `Đã upload ${ok}/${data.total} video`
-        + (data.cleanup_enabled ? `, đã xóa ${deleted} file tạm` + (delFailed ? ` (${delFailed} file giữ lại)` : '') : '')
+        + (data.cleanup_enabled ? `, đã xóa ${deleted} file` + (delFailed ? ` (${delFailed} file giữ lại)` : '') : '')
         + (skipped ? `, bỏ qua ${skipped}` : '')
         + (fail ? `, lỗi ${fail}` : '') + '.';
     ovFinish.appendChild(summary);
@@ -2646,16 +2665,28 @@
       });
       ovFinish.appendChild(ul);
     }
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'upload-finish-actions';
     const detail = document.createElement('a');
     detail.className = 'btn btn-outline';
     detail.href = '/progress/' + encodeURIComponent(data.id);
-    detail.textContent = 'Xem chi tiết';
-    ovFinish.appendChild(detail);
+    detail.textContent = '📊 Xem chi tiết';
+    actionsRow.appendChild(detail);
     const go = document.createElement('a');
     go.className = 'btn btn-primary';
     go.href = '/';
-    go.textContent = 'Về trang chủ';
-    ovFinish.appendChild(go);
+    go.textContent = '🏠 Về trang chủ';
+    actionsRow.appendChild(go);
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'btn btn-secondary';
+    more.textContent = '⬆️ Đăng thêm';
+    more.addEventListener('click', () => {
+      overlay.classList.remove('show');
+      mini.classList.remove('show');
+    });
+    actionsRow.appendChild(more);
+    ovFinish.appendChild(actionsRow);
     ovFinish.classList.add('show');
   }
 

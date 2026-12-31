@@ -3603,3 +3603,145 @@ label.switch-row,
 #upload-form.mode-basic .advanced-only {
   display: none !important;
 }
+
+/* ==========================================================================
+   Polished Horizontal Rocket + Flame + Smoke Trail & Done Checkmark Badge
+   ========================================================================== */
+.upload-spinner.is-done,
+.upload-spinner.is-warn {
+  animation: none !important;
+  border: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-weight: 800;
+  font-size: 15px;
+  color: #ffffff;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(22, 163, 74, .32);
+}
+.upload-spinner.is-done {
+  background: #16a34a;
+}
+.upload-spinner.is-warn {
+  background: #d97706;
+  box-shadow: 0 4px 12px rgba(217, 119, 6, .32);
+}
+
+.upload-bar {
+  overflow: visible;
+  margin: 10px 0 14px;
+}
+.upload-rocket {
+  display: inline-flex;
+  align-items: center;
+  top: 50%;
+  left: 3%;
+  transform: translate(-50%, -50%);
+  animation: none;
+  pointer-events: none;
+}
+.upload-rocket .rocket-emoji {
+  display: inline-block;
+  font-size: 24px;
+  line-height: 1;
+  /* Xoay +45deg để tên lửa 🚀 bay ngang thẳng sang phải → */
+  transform: rotate(45deg);
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .28));
+  transition: transform .25s ease;
+}
+.upload-rocket.flying .rocket-emoji {
+  animation: rocket-cruise .55s ease-in-out infinite alternate;
+}
+@keyframes rocket-cruise {
+  from { transform: rotate(45deg) translateY(-1.5px); }
+  to { transform: rotate(45deg) translateY(1.5px); }
+}
+
+/* Lửa phản lực sau đuôi tên lửa */
+.rocket-flame {
+  position: relative;
+  display: inline-block;
+  width: 18px;
+  height: 9px;
+  margin-right: -5px;
+  border-radius: 999px 2px 2px 999px;
+  background: linear-gradient(90deg, rgba(255, 196, 0, 0) 0%, #fb923c 45%, #fef08a 100%);
+  filter: blur(.6px);
+  opacity: .95;
+  transform-origin: right center;
+  animation: flame-flicker .16s ease-in-out infinite alternate;
+}
+.upload-rocket.done .rocket-flame {
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+@keyframes flame-flicker {
+  from { transform: scaleX(.75) scaleY(.85); opacity: .75; }
+  to { transform: scaleX(1.25) scaleY(1.1); opacity: 1; }
+}
+
+/* Khói trắng mờ bay ngược phía sau */
+.rocket-smoke {
+  position: absolute;
+  right: calc(100% - 4px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 24px;
+  pointer-events: none;
+}
+.rocket-smoke i {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(203, 213, 225, .85);
+  box-shadow: 0 0 6px rgba(148, 163, 184, .55);
+  opacity: 0;
+  animation: smoke-puff .85s ease-out infinite;
+}
+html[data-theme="dark"] .rocket-smoke i {
+  background: rgba(226, 232, 240, .65);
+}
+.rocket-smoke i:nth-child(2) {
+  width: 12px;
+  height: 12px;
+  animation-delay: .28s;
+}
+.rocket-smoke i:nth-child(3) {
+  width: 7px;
+  height: 7px;
+  animation-delay: .56s;
+}
+.upload-rocket.done .rocket-smoke i {
+  animation: none;
+  opacity: 0;
+}
+@keyframes smoke-puff {
+  0% {
+    transform: translate(0, -50%) scale(.5);
+    opacity: .85;
+  }
+  60% {
+    transform: translate(-22px, calc(-50% - 5px)) scale(1.25);
+    opacity: .45;
+  }
+  100% {
+    transform: translate(-40px, calc(-50% - 10px)) scale(1.7);
+    opacity: 0;
+  }
+}
+
+.upload-finish-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
