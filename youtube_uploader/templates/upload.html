@@ -51,9 +51,15 @@
     </div>
     {% endif %}
     <div class="form-group">
-      <label for="video">{% if cloud_mode %}Chọn 1 hoặc nhiều video từ máy của bạn{% else %}Hoặc chọn file thủ công qua trình duyệt <span class="muted small">(trình duyệt chỉ gửi bản sao, không thể xóa file gốc trên máy)</span>{% endif %}</label>
-      <input type="file" id="video" name="video" accept="video/*" multiple>
-      <small class="muted">Giữ Ctrl (Windows) hoặc ⌘ (Mac) để chọn nhiều file. Hỗ trợ: mp4, mov, avi, mkv, webm, flv, wmv.</small>
+      <label for="video">{% if cloud_mode %}Chọn hoặc kéo-thả 1 hay nhiều video từ máy của bạn{% else %}Hoặc kéo-thả / chọn file qua trình duyệt <span class="muted small">(trình duyệt chỉ gửi bản sao, không thể xóa file gốc trên máy)</span>{% endif %}</label>
+      <div class="dropzone" id="video-dropzone">
+        <input type="file" id="video" name="video" accept="video/*" multiple class="dropzone-input">
+        <div class="dropzone-inner">
+          <div class="dropzone-icon">⬆</div>
+          <div class="dropzone-title">Kéo thả video vào đây hoặc <span>bấm để chọn file</span></div>
+          <div class="dropzone-sub">Hỗ trợ MP4, MOV, AVI, MKV, WEBM, FLV, WMV • Chọn nhiều video cùng lúc</div>
+        </div>
+      </div>
     </div>
     <div class="form-group">
       <label for="upload-filter">Loại video cần đăng trong lần này</label>
@@ -233,19 +239,25 @@
     </div>
 
     <div class="form-group">
-      <label class="radio-opt" style="max-width:520px;cursor:pointer;">
-        <input type="checkbox" id="use-ai-on-upload" name="use_ai_on_upload" value="1" {{ 'checked' if ai_status and ai_status.has_key }}>
-        <span>✨ Sử dụng AI tự tạo tiêu đề lúc đăng (cho các video chưa ghi tiêu đề tay)</span>
+      <label class="switch-row" style="max-width:560px;">
+        <input type="checkbox" id="use-ai-on-upload" name="use_ai_on_upload" value="1" class="switch-input" {{ 'checked' if ai_status and ai_status.has_key }}>
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+        <span class="switch-label">
+          <strong>✨ Sử dụng AI tự tạo tiêu đề lúc đăng</strong>
+          <small class="muted">Chỉ áp dụng cho video chưa ghi tiêu đề tay. Bỏ bật để đăng thẳng không gọi AI.</small>
+        </span>
       </label>
-      <small class="muted">Bỏ tích nếu bạn muốn đăng nhanh không gọi AI (dùng tiêu đề đã nhập hoặc tên file). Tiêu đề đã ghi tay luôn được giữ nguyên.</small>
     </div>
 
     <div class="form-group">
-      <label class="radio-opt" style="max-width:460px;">
-        <input type="checkbox" id="delete-after-upload" name="delete_after_upload" value="1" {{ 'checked' if upload_settings and upload_settings.delete_after_upload }}>
-        Xóa riêng từng file ngay khi video đó đăng thành công
+      <label class="switch-row" style="max-width:560px;">
+        <input type="checkbox" id="delete-after-upload" name="delete_after_upload" value="1" class="switch-input" {{ 'checked' if upload_settings and upload_settings.delete_after_upload }}>
+        <span class="switch-track"><span class="switch-thumb"></span></span>
+        <span class="switch-label">
+          <strong>🗑️ Xóa riêng từng file ngay khi video đó đăng thành công</strong>
+          <small class="muted">Video lỗi hoặc bị bỏ qua luôn được giữ lại. Ở chế độ thư mục gốc sẽ xóa thẳng file gốc.</small>
+        </span>
       </label>
-      <small class="muted">Mặc định đã bật. Video lỗi hoặc bị bỏ qua sẽ được giữ lại. Với lập lịch cục bộ, file chỉ bị xóa sau khi job upload thành công.</small>
     </div>
 
     <div class="form-group">
@@ -990,6 +1002,30 @@
       if (localFolderBadge) localFolderBadge.style.display = 'none';
       renderList();
       genStatus.textContent = '';
+    });
+  }
+
+  const dropzoneEl = document.getElementById('video-dropzone');
+  if (dropzoneEl) {
+    ['dragenter', 'dragover'].forEach(ev => {
+      dropzoneEl.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropzoneEl.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      dropzoneEl.addEventListener(ev, (e) => {
+        e.preventDefault();
+        dropzoneEl.classList.remove('dragover');
+      });
+    });
+    dropzoneEl.addEventListener('drop', (e) => {
+      const dropped = e.dataTransfer && e.dataTransfer.files;
+      if (!dropped || !dropped.length) return;
+      const dt = new DataTransfer();
+      Array.from(dropped).forEach(f => dt.items.add(f));
+      fileInput.files = dt.files;
+      fileInput.dispatchEvent(new Event('change'));
     });
   }
 

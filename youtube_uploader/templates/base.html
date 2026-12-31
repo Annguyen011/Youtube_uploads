@@ -95,7 +95,16 @@
             <button type="submit" class="disconnect-btn">Tắt app</button>
           </form>
         {% endif %}
-        <button type="button" class="theme-toggle" id="theme-toggle" title="Chuyển giao diện sáng / tối" aria-label="Chuyển giao diện sáng / tối">🌙</button>
+        <button type="button" class="cmd-trigger" id="cmd-trigger" title="Bảng lệnh nhanh (Ctrl+K / ⌘K)">
+          <span>⌘K</span>
+        </button>
+        <button type="button" class="daynight-switch" id="theme-toggle" role="switch" aria-checked="false" title="Chuyển giao diện sáng / tối" aria-label="Chuyển giao diện sáng / tối">
+          <span class="dn-track">
+            <span class="dn-sun" aria-hidden="true">☀</span>
+            <span class="dn-moon" aria-hidden="true">☾</span>
+            <span class="dn-thumb"></span>
+          </span>
+        </button>
       </div>
     </div>
 
@@ -114,16 +123,73 @@
   <main class="container">
     {% with messages = get_flashed_messages(with_categories=true) %}
       {% if messages %}
-        <div class="flash-area">
+        <div class="toast-stack" id="toast-stack" aria-live="polite">
           {% for category, msg in messages %}
-            <div class="flash flash-{{ category }}">{{ msg | safe }}</div>
+            <div class="toast-item toast-{{ category }}" role="status">
+              <span class="toast-dot"></span>
+              <div class="toast-body">{{ msg | safe }}</div>
+              <button type="button" class="toast-close" aria-label="Đóng">✕</button>
+              <span class="toast-bar"></span>
+            </div>
           {% endfor %}
         </div>
+      {% else %}
+        <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
       {% endif %}
     {% endwith %}
 
     {% block content %}{% endblock %}
   </main>
+
+  <!-- Lucian #471 Command Palette (Ctrl+K / ⌘K) -->
+  <div class="cmd-backdrop" id="cmd-backdrop" aria-hidden="true">
+    <div class="cmd-dialog" role="dialog" aria-modal="true" aria-label="Bảng lệnh nhanh">
+      <div class="cmd-input-row">
+        <span class="cmd-icon">⌘</span>
+        <input type="text" id="cmd-search" placeholder="Tìm nhanh trang, hành động, đổi giao diện…" autocomplete="off">
+        <kbd class="cmd-kbd">ESC</kbd>
+      </div>
+      <div class="cmd-list" id="cmd-list">
+        <a class="cmd-item" href="{{ url_for('upload') }}" data-keywords="upload dang video short long">
+          <span>⬆️ Upload video mới</span><kbd>G U</kbd>
+        </a>
+        <a class="cmd-item" href="{{ url_for('channel_videos_page') }}" data-keywords="video kenh xoa quan ly">
+          <span>🎬 Video của tôi (Quản lý &amp; Xóa)</span><kbd>G V</kbd>
+        </a>
+        <a class="cmd-item" href="{{ url_for('setup') }}#ai-hub" data-keywords="setup ai gemini groq api key title">
+          <span>🤖 Thiết lập &amp; AI Title Studio</span><kbd>G S</kbd>
+        </a>
+        <a class="cmd-item" href="{{ url_for('progress_list') }}" data-keywords="tien trinh batch progress">
+          <span>📊 Tiến trình upload</span><kbd>G P</kbd>
+        </a>
+        <a class="cmd-item" href="{{ url_for('jobs_list') }}" data-keywords="lich upload schedule jobs">
+          <span>📅 Lịch upload cục bộ</span><kbd>G J</kbd>
+        </a>
+        <button type="button" class="cmd-item" id="cmd-toggle-theme" data-keywords="dark light sang toi giao dien theme">
+          <span>🌗 Chuyển giao diện Sáng / Tối</span><kbd>T</kbd>
+        </button>
+        <a class="cmd-item" href="{{ url_for('login_start', switch=1) }}" data-keywords="google dang nhap tai khoan account">
+          <span>🔗 Đăng nhập / Thêm tài khoản Google</span><kbd>A</kbd>
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lucian #436 Delete / Danger Confirmation Modal -->
+  <div class="confirm-backdrop" id="confirm-backdrop" aria-hidden="true">
+    <div class="confirm-dialog" role="alertdialog" aria-modal="true">
+      <div class="confirm-icon">!</div>
+      <h3 class="confirm-title" id="confirm-title">Xác nhận thao tác</h3>
+      <p class="confirm-msg muted" id="confirm-msg"></p>
+      <div class="confirm-actions">
+        <button type="button" class="btn btn-outline" id="confirm-cancel">Hủy</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok">Xác nhận</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lucian #450 Floating Back-to-Top Pill -->
+  <button type="button" class="back-top-btn" id="back-top-btn" title="Lên đầu trang" aria-label="Lên đầu trang">↑</button>
 
   <footer class="footer">
     <p>YT Studio • Chạy bảo mật tại máy của bạn • Hỗ trợ API AI miễn phí (Gemini, Groq, OpenRouter, GitHub Models)</p>
@@ -156,16 +222,94 @@
       if (!btn) return;
       function syncIcon() {
         const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-        btn.textContent = isDark ? '☀️' : '🌙';
+        btn.classList.toggle('is-dark', isDark);
+        btn.setAttribute('aria-checked', isDark ? 'true' : 'false');
         btn.title = isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối';
       }
-      syncIcon();
-      btn.addEventListener('click', () => {
+      window.toggleStudioTheme = function () {
         const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
         try { localStorage.setItem('yt_studio_theme', next); } catch (e) {}
         syncIcon();
+      };
+      syncIcon();
+      btn.addEventListener('click', window.toggleStudioTheme);
+    })();
+    // Lucian #435 Stackable Toast Notifications
+    (function () {
+      const stack = document.getElementById('toast-stack');
+      function bindToast(el) {
+        const closeBtn = el.querySelector('.toast-close');
+        let timer = setTimeout(() => dismiss(el), 5500);
+        el.addEventListener('mouseenter', () => clearTimeout(timer));
+        el.addEventListener('mouseleave', () => { timer = setTimeout(() => dismiss(el), 2500); });
+        if (closeBtn) closeBtn.addEventListener('click', () => dismiss(el));
+      }
+      function dismiss(el) {
+        if (!el || el.classList.contains('leaving')) return;
+        el.classList.add('leaving');
+        setTimeout(() => el.remove(), 220);
+      }
+      if (stack) {
+        stack.querySelectorAll('.toast-item').forEach(bindToast);
+      }
+      window.showToast = function (message, category = 'success') {
+        if (!stack) return;
+        const item = document.createElement('div');
+        item.className = 'toast-item toast-' + category;
+        item.innerHTML = '<span class="toast-dot"></span><div class="toast-body"></div><button type="button" class="toast-close" aria-label="Đóng">✕</button><span class="toast-bar"></span>';
+        item.querySelector('.toast-body').textContent = message;
+        stack.appendChild(item);
+        bindToast(item);
+      };
+    })();
+    // Lucian #471 Command Palette (Ctrl+K / ⌘K)
+    (function () {
+      const backdrop = document.getElementById('cmd-backdrop');
+      const trigger = document.getElementById('cmd-trigger');
+      const search = document.getElementById('cmd-search');
+      const list = document.getElementById('cmd-list');
+      const themeBtn = document.getElementById('cmd-toggle-theme');
+      if (!backdrop || !search || !list) return;
+      function openCmd() {
+        backdrop.classList.add('open');
+        backdrop.setAttribute('aria-hidden', 'false');
+        search.value = '';
+        filterCmd();
+        setTimeout(() => search.focus(), 20);
+      }
+      function closeCmd() {
+        backdrop.classList.remove('open');
+        backdrop.setAttribute('aria-hidden', 'true');
+      }
+      function filterCmd() {
+        const q = search.value.trim().toLowerCase();
+        list.querySelectorAll('.cmd-item').forEach(el => {
+          const hay = (el.textContent + ' ' + (el.dataset.keywords || '')).toLowerCase();
+          el.style.display = (!q || hay.includes(q)) ? 'flex' : 'none';
+        });
+      }
+      if (trigger) trigger.addEventListener('click', openCmd);
+      if (themeBtn) themeBtn.addEventListener('click', () => { window.toggleStudioTheme && window.toggleStudioTheme(); closeCmd(); });
+      search.addEventListener('input', filterCmd);
+      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeCmd(); });
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          backdrop.classList.contains('open') ? closeCmd() : openCmd();
+        } else if (e.key === 'Escape' && backdrop.classList.contains('open')) {
+          closeCmd();
+        }
       });
+    })();
+    // Lucian #450 Back-to-Top Floating Pill
+    (function () {
+      const btn = document.getElementById('back-top-btn');
+      if (!btn) return;
+      window.addEventListener('scroll', () => {
+        btn.classList.toggle('show', window.scrollY > 360);
+      }, { passive: true });
+      btn.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
     })();
     // Hover prefetch + thanh loading mảnh trên cùng giúp chuyển trang siêu mượt
     (function () {
