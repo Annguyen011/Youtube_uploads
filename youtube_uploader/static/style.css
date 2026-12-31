@@ -3745,3 +3745,303 @@ html[data-theme="dark"] .rocket-smoke i {
   flex-wrap: wrap;
   margin-top: 4px;
 }
+
+
+/* ==========================================================================
+   Eye-Comfort Unified Dark Mode (Dimmed Slate — Zero Glare, Zero Clashing Blues)
+   ========================================================================== */
+html[data-theme="dark"] {
+  --bg: #16181d;
+  --bg-grad: none;
+  --card: #1e2028;
+  --surface-2: #252832;
+  --surface-3: #2d313d;
+  --text: #e4e6ec;
+  --muted: #a0a6b4;
+  --border: rgba(255, 255, 255, .09);
+  --border-strong: rgba(255, 255, 255, .16);
+  --primary: #e5484d;
+  --primary-dark: #d1343a;
+  --primary-soft: rgba(229, 72, 77, .14);
+  --accent: #e4e6ec;
+  --accent-soft: #282c37;
+  --ok: #4cc38a;
+  --ok-soft: rgba(76, 195, 138, .14);
+  --err: #f26c6c;
+  --err-soft: rgba(242, 108, 108, .14);
+  --warn: #f0b44c;
+  --warn-soft: rgba(240, 180, 76, .14);
+  --info: #79a6ff;
+  --info-soft: rgba(121, 166, 255, .14);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, .24);
+  --shadow: 0 8px 24px -8px rgba(0, 0, 0, .38);
+  --ring: 0 0 0 3px rgba(121, 166, 255, .25);
+  color-scheme: dark;
+}
+
+/* Nền phẳng êm dịu, bỏ chấm lưới gây rối mắt trên nền tối */
+html[data-theme="dark"] body {
+  background-color: var(--bg);
+  background-image: none;
+  color: var(--text);
+}
+
+/* Typography êm mắt — không trắng gắt #fff gây chói */
+html[data-theme="dark"] h1,
+html[data-theme="dark"] h2,
+html[data-theme="dark"] h3,
+html[data-theme="dark"] h4,
+html[data-theme="dark"] strong,
+html[data-theme="dark"] label,
+html[data-theme="dark"] .section-title,
+html[data-theme="dark"] .vr-name,
+html[data-theme="dark"] .studio-brand,
+html[data-theme="dark"] .studio-brand:hover,
+html[data-theme="dark"] .studio-brand-name,
+html[data-theme="dark"] .st-status,
+html[data-theme="dark"] .wk-stat-n,
+html[data-theme="dark"] .dropzone-title {
+  color: #eceef3;
+}
+
+html[data-theme="dark"] .muted,
+html[data-theme="dark"] small,
+html[data-theme="dark"] .vr-meta,
+html[data-theme="dark"] .vr-count,
+html[data-theme="dark"] .vr-sched-label,
+html[data-theme="dark"] .studio-brand-sub,
+html[data-theme="dark"] .st-time,
+html[data-theme="dark"] .dropzone-sub,
+html[data-theme="dark"] .footer {
+  color: var(--muted);
+}
+
+html[data-theme="dark"] a {
+  color: #82b1ff;
+}
+html[data-theme="dark"] a:hover {
+  color: #a6c8ff;
+}
+
+/* Header đồng bộ 1 tông xám tối mịn */
+html[data-theme="dark"] .studio-header {
+  background: rgba(22, 24, 29, .92);
+  border-bottom: 1px solid var(--border);
+}
+html[data-theme="dark"] .studio-clock-pill,
+html[data-theme="dark"] .account-trigger,
+html[data-theme="dark"] .cmd-trigger,
+html[data-theme="dark"] .studio-mini-btn {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text) !important;
+}
+html[data-theme="dark"] .account-trigger:hover,
+html[data-theme="dark"] .cmd-trigger:hover,
+html[data-theme="dark"] .studio-mini-btn:hover {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+html[data-theme="dark"] .studio-tabs a {
+  color: var(--muted);
+}
+html[data-theme="dark"] .studio-tabs a:hover {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--text);
+}
+html[data-theme="dark"] .studio-tabs a.active {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: #f3f4f6;
+}
+
+/* Toàn bộ thẻ cấp 1 (Surface 1) đồng bộ 1 màu #1E2028 */
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .hero,
+html[data-theme="dark"] .quick-tile,
+html[data-theme="dark"] .weekly-card,
+html[data-theme="dark"] .heatmap-card,
+html[data-theme="dark"] .shorts-strip-wrap,
+html[data-theme="dark"] .account-dropdown,
+html[data-theme="dark"] .cmd-dialog,
+html[data-theme="dark"] .confirm-dialog,
+html[data-theme="dark"] .toast-item,
+html[data-theme="dark"] .upload-modal,
+html[data-theme="dark"] .upload-mini,
+html[data-theme="dark"] .back-top-btn {
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* Toàn bộ khối lồng bên trong (Surface 2) đồng bộ 1 màu #252832 */
+html[data-theme="dark"] .tip-box,
+html[data-theme="dark"] .ai-box,
+html[data-theme="dark"] .schedule-panel,
+html[data-theme="dark"] .video-row,
+html[data-theme="dark"] .vr-schedule-row,
+html[data-theme="dark"] .radio-opt,
+html[data-theme="dark"] .switch-row,
+html[data-theme="dark"] .dropzone,
+html[data-theme="dark"] .step,
+html[data-theme="dark"] .prompt-builder,
+html[data-theme="dark"] .title-studio,
+html[data-theme="dark"] .ts-item,
+html[data-theme="dark"] .ai-provider-card,
+html[data-theme="dark"] .kw-panel,
+html[data-theme="dark"] .hm-target-bar,
+html[data-theme="dark"] .upload-cleanup,
+html[data-theme="dark"] .batch-stat,
+html[data-theme="dark"] .mode-switcher {
+  background: var(--surface-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+html[data-theme="dark"] .radio-opt:hover,
+html[data-theme="dark"] .switch-row:hover,
+html[data-theme="dark"] .ai-provider-card:hover,
+html[data-theme="dark"] .quick-tile:hover {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+
+html[data-theme="dark"] .mode-tab.active {
+  background: var(--card);
+  color: #f3f4f6;
+}
+
+/* Ô nhập liệu tối hơn 1 nấc nhẹ (#191B22) để tách rõ khỏi thẻ mà không đen kịt */
+html[data-theme="dark"] input[type="text"],
+html[data-theme="dark"] input[type="password"],
+html[data-theme="dark"] input[type="number"],
+html[data-theme="dark"] input[type="date"],
+html[data-theme="dark"] input[type="datetime-local"],
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background: #191b22;
+  border-color: var(--border-strong);
+  color: #eceef3;
+}
+html[data-theme="dark"] input:focus,
+html[data-theme="dark"] select:focus,
+html[data-theme="dark"] textarea:focus {
+  background: #16181f;
+  border-color: #79a6ff;
+  box-shadow: 0 0 0 3px rgba(121, 166, 255, .2);
+}
+html[data-theme="dark"] ::placeholder {
+  color: #6e7585;
+}
+
+/* Nút bấm dịu mắt, phân cấp rõ ràng */
+html[data-theme="dark"] .btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(229, 72, 77, .28);
+}
+html[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+  background: var(--primary-dark);
+  border-color: var(--primary-dark);
+}
+html[data-theme="dark"] .btn-secondary {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: #e4e6ec;
+}
+html[data-theme="dark"] .btn-secondary:hover:not(:disabled) {
+  background: #363b49;
+  border-color: rgba(255, 255, 255, .24);
+}
+html[data-theme="dark"] .btn-outline {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: #d5d8e0;
+}
+html[data-theme="dark"] .btn-outline:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: #f3f4f6;
+}
+
+/* Bảng & hàng upload dịu mắt */
+html[data-theme="dark"] .table th {
+  background: var(--surface-2);
+  color: var(--muted);
+  border-bottom-color: var(--border);
+}
+html[data-theme="dark"] .table td {
+  border-bottom-color: var(--border);
+  color: var(--text);
+}
+html[data-theme="dark"] .table tbody tr:hover,
+html[data-theme="dark"] .table tr:hover td {
+  background: rgba(255, 255, 255, .03);
+}
+html[data-theme="dark"] .upload-steps li {
+  background: var(--surface-2);
+  color: var(--text);
+}
+html[data-theme="dark"] .upload-steps li.done {
+  background: rgba(76, 195, 138, .13);
+  color: #9ae6be;
+}
+html[data-theme="dark"] .upload-bar,
+html[data-theme="dark"] .upload-cleanup-bar,
+html[data-theme="dark"] .mini-bar {
+  background: #2f3340;
+}
+
+/* Lịch tuần & Heatmap hài hòa cùng bảng màu dimmed */
+html[data-theme="dark"] .wk-box.wk-off {
+  background: #181a21;
+  border-color: var(--border);
+  color: #6b7280;
+}
+html[data-theme="dark"] .wk-box.wk-short {
+  background: rgba(121, 166, 255, .13);
+  border-color: rgba(121, 166, 255, .28);
+  color: #a8c7ff;
+}
+html[data-theme="dark"] .wk-box.wk-long {
+  background: rgba(76, 195, 138, .13);
+  border-color: rgba(76, 195, 138, .28);
+  color: #8ee0b4;
+}
+html[data-theme="dark"] .hm-cell.lv0, html[data-theme="dark"] .hm-legend i.lv0 { background: #262533; }
+html[data-theme="dark"] .hm-cell.lv1, html[data-theme="dark"] .hm-legend i.lv1 { background: #3b3054; }
+html[data-theme="dark"] .hm-cell.lv2, html[data-theme="dark"] .hm-legend i.lv2 { background: #5a3e87; }
+html[data-theme="dark"] .hm-cell.lv3, html[data-theme="dark"] .hm-legend i.lv3 { background: #7c52b8; }
+html[data-theme="dark"] .hm-cell.lv4, html[data-theme="dark"] .hm-legend i.lv4 { background: #9d6be0; }
+
+/* Code & badge gọn dịu */
+html[data-theme="dark"] code {
+  background: rgba(255, 255, 255, .08);
+  color: #d8dce6;
+}
+html[data-theme="dark"] .slot-btn,
+html[data-theme="dark"] .mini-slot,
+html[data-theme="dark"] .vr-alt-btn,
+html[data-theme="dark"] .kw-chip,
+html[data-theme="dark"] .lang-pill {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: #d8dce6;
+}
+html[data-theme="dark"] .lang-pill.active,
+html[data-theme="dark"] .slot-btn.active,
+html[data-theme="dark"] .mini-slot.active {
+  background: #e4e6ec;
+  border-color: #e4e6ec;
+  color: #16181d;
+}
+html[data-theme="dark"] .dropzone:hover,
+html[data-theme="dark"] .dropzone.dragover {
+  border-color: var(--primary);
+  background: rgba(229, 72, 77, .1);
+}
+html[data-theme="dark"] .dropzone-icon {
+  background: var(--card);
+  border-color: var(--border-strong);
+}
