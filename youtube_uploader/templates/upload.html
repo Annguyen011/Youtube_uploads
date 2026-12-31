@@ -296,7 +296,20 @@
         <button type="button" class="btn btn-outline btn-sm wk-preset-btn" data-preset="dau_sao">⭐ Chuẩn 4/tuần (T2·T4·T6 Short + CN Dài)</button>
         <button type="button" class="btn btn-outline btn-sm wk-preset-btn" data-preset="daily_short">🔥 7/tuần (Short T2→T7 + CN Dài)</button>
         <button type="button" class="btn btn-outline btn-sm wk-preset-btn" data-preset="long_only">🎬 Chuyên Dài (T4 19:00 + CN 10:00)</button>
-        <button type="button" id="btn-apply-weekly" class="btn btn-primary btn-sm" style="margin-left:auto;">🚀 Áp dụng lịch tuần này</button>
+      </div>
+
+      <div class="hm-target-bar" style="margin-bottom:14px;">
+        <label for="wk-week-mode" class="small" style="margin:0;font-weight:600;">🗓️ Chọn tuần bắt đầu:</label>
+        <select id="wk-week-mode" style="padding:6px 10px;font-size:13px;max-width:230px;">
+          <option value="this_week">Tuần này (từ hôm nay)</option>
+          <option value="next_week">Tuần sau (từ T2 tuần tới)</option>
+          <option value="plus_2">2 tuần nữa</option>
+          <option value="plus_3">3 tuần nữa</option>
+          <option value="custom_date">Chọn ngày/tuần bất kỳ…</option>
+        </select>
+        <input type="date" id="wk-custom-date" style="display:none;padding:5px 9px;font-size:13px;">
+        <span class="muted small" id="wk-range-label" style="font-family:var(--font-mono);"></span>
+        <button type="button" id="btn-apply-weekly" class="btn btn-primary btn-sm" style="margin-left:auto;">🚀 Áp dụng lịch đã chọn</button>
       </div>
 
       <div class="wk-days" id="wk-days"></div>
@@ -1450,7 +1463,53 @@
   const wkLongMonth = document.getElementById('wk-long-month');
   const wkShortMonth = document.getElementById('wk-short-month');
   const wkTotalMonth = document.getElementById('wk-total-month');
+  const wkWeekMode = document.getElementById('wk-week-mode');
+  const wkCustomDate = document.getElementById('wk-custom-date');
+  const wkRangeLabel = document.getElementById('wk-range-label');
   const btnApplyWeekly = document.getElementById('btn-apply-weekly');
+
+  function mondayOfDate(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const pyDow = (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; // 0=T2..6=CN
+    return addDays(dateStr, -pyDow);
+  }
+
+  function fmtShortDate(dateStr) {
+    const [y, m, d] = dateStr.split('-');
+    return `${d}/${m}`;
+  }
+
+  function resolveWeeklyStartDate() {
+    const today = todayInTimezone();
+    const thisMon = mondayOfDate(today);
+    const mode = wkWeekMode ? wkWeekMode.value : 'this_week';
+    if (mode === 'next_week') return addDays(thisMon, 7);
+    if (mode === 'plus_2') return addDays(thisMon, 14);
+    if (mode === 'plus_3') return addDays(thisMon, 21);
+    if (mode === 'custom_date' && wkCustomDate && wkCustomDate.value) {
+      return wkCustomDate.value < today ? today : wkCustomDate.value;
+    }
+    return today;
+  }
+
+  function updateWeeklyRangeLabel() {
+    if (!wkRangeLabel) return;
+    const mode = wkWeekMode ? wkWeekMode.value : 'this_week';
+    if (wkCustomDate) {
+      wkCustomDate.style.display = mode === 'custom_date' ? '' : 'none';
+      if (mode === 'custom_date' && !wkCustomDate.value) {
+        wkCustomDate.value = todayInTimezone();
+      }
+      wkCustomDate.min = todayInTimezone();
+    }
+    const start = resolveWeeklyStartDate();
+    const mon = mondayOfDate(start);
+    const sun = addDays(mon, 6);
+    wkRangeLabel.textContent = `(${fmtShortDate(mon)} → ${fmtShortDate(sun)}, tự nối tiếp sang các tuần sau nếu nhiều video)`;
+  }
+
+  if (wkWeekMode) wkWeekMode.addEventListener('change', updateWeeklyRangeLabel);
+  if (wkCustomDate) wkCustomDate.addEventListener('change', updateWeeklyRangeLabel);
 
   function saveWeeklyPlan() {
     try { localStorage.setItem(WK_STORAGE_KEY, JSON.stringify(weeklyPlan)); } catch (e) {}
@@ -1513,6 +1572,7 @@
         if (nextType === 'short' && !slot.time) slot.time = '19:00';
         saveWeeklyPlan();
         renderWeeklyPlan();
+  updateWeeklyRangeLabel();
       });
 
       wrap.appendChild(box);
@@ -1533,6 +1593,7 @@
       weeklyPlan = WK_PRESETS[key].map(x => ({ ...x }));
       saveWeeklyPlan();
       renderWeeklyPlan();
+  updateWeeklyRangeLabel();
     });
   });
 
@@ -1586,7 +1647,7 @@
           }
         } catch (e) {}
       }
-      const startDate = autoBaseMode.value === 'date' ? autoStartDateInput.value : null;
+      const startDate = resolveWeeklyStartDate();
 
       const shortRows = [];
       const longRows = [];
@@ -1626,6 +1687,7 @@
   }
 
   renderWeeklyPlan();
+  updateWeeklyRangeLabel();
 
   // Chỉ hiện/ẩn bảng giờ nhanh (giờ riêng từng video luôn hiển thị)
   function applyScheduleVisibility() {
