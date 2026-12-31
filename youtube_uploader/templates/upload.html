@@ -2291,7 +2291,8 @@
 
   function fillVideoOptions(status) {
     const current = autoBaseVideo.value;
-    const list = (channelVideos || []).filter(v => v.status === status);
+    // Đảo ngược để video đặt lịch/đăng MỚI NHẤT nằm ngay trên cùng dễ chọn
+    const list = (channelVideos || []).filter(v => v.status === status).slice().reverse();
     autoBaseVideo.innerHTML = '<option value="">— Chọn video —</option>';
     if (!list.length) {
       const chNote = channelVideosName ? ` trên kênh "${channelVideosName}"` : '';

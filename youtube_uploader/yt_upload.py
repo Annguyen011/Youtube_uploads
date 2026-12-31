@@ -151,6 +151,10 @@ def save_credentials(creds, sync_active: bool = True) -> None:
                 _write_account_token(active_id, payload)
         except OSError:
             pass
+    else:
+        # Vừa đăng nhập tài khoản mới -> BẮT BUỘC xóa cache kênh cũ ngay lập tức
+        # để không bị gắn nhầm token mới vào ID kênh cũ!
+        invalidate_caches()
 
 
 # ---------------------------------------------------------------------------
@@ -204,7 +208,8 @@ def remember_current_account(channel: dict = None) -> dict | None:
         return None
     if channel is None:
         try:
-            channel = get_channel_info()
+            # Luôn hỏi trực tiếp YouTube API (không dùng cache) để đảm bảo đúng 100% ID kênh thật
+            channel = get_channel_info(force_refresh=True)
         except Exception:  # noqa: BLE001
             return None
     raw_id = channel.get("id") or channel.get("title") or "default"
