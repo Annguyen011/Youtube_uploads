@@ -3440,8 +3440,11 @@ html[data-theme="dark"] .wk-time-input {
 }
 
 /* #433 Tactile Toggle Switches */
+.form-group label.switch-row,
+label.switch-row,
 .switch-row {
-  display: inline-flex;
+  position: relative;
+  display: inline-flex !important;
   align-items: flex-start;
   gap: 12px;
   padding: 12px 14px;
@@ -3449,6 +3452,7 @@ html[data-theme="dark"] .wk-time-input {
   border: 1px solid var(--border);
   background: var(--card);
   cursor: pointer;
+  margin-bottom: 0;
   transition: border-color .15s, background .15s;
 }
 .switch-row:hover {
@@ -3459,9 +3463,11 @@ html[data-theme="dark"] .wk-time-input {
   opacity: 0;
   width: 0;
   height: 0;
+  pointer-events: none;
 }
 .switch-track {
   position: relative;
+  display: inline-block;
   flex: 0 0 42px;
   width: 42px;
   height: 24px;
