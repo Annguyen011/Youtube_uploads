@@ -41,6 +41,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <input type="text" id="local-folder-path" placeholder="Hoặc dán đường dẫn thư mục chứa video (VD: /home/an/Downloads/videos)" style="flex:1;min-width:240px;">
         <button type="button" id="btn-scan-folder" class="btn btn-secondary btn-sm">🔍 Quét thư mục</button>
+        <button type="button" id="btn-load-folder-meta" class="btn btn-secondary btn-sm" style="display:none;" title="Tùy chọn: chỉ nạp khi bạn bấm — tự đọc titles.txt, manifest*.json và ảnh *_thumb.* sẵn trong thư mục">📄 Lấy title &amp; thumb sẵn trong thư mục</button>
         <button type="button" id="btn-clear-folder" class="btn btn-outline btn-sm" style="display:none;">✕ Thoát chế độ thư mục</button>
       </div>
       <small class="muted" style="display:block;margin-top:6px;">
@@ -660,11 +661,13 @@
   const autoGenOnSelect = document.getElementById('auto-gen-on-select');
   const btnPickFolder = document.getElementById('btn-pick-folder');
   const btnScanFolder = document.getElementById('btn-scan-folder');
+  const btnLoadFolderMeta = document.getElementById('btn-load-folder-meta');
   const btnClearFolder = document.getElementById('btn-clear-folder');
   const localFolderInput = document.getElementById('local-folder-path');
   const localFolderBadge = document.getElementById('local-folder-badge');
   const uploadedFilenames = new Set({{ (uploaded_filenames or []) | tojson }});
   let localFiles = [];  // [{path, filename, kind, format_label, duration_text, width, height}]
+  const rowLocalThumbPaths = new Map(); // filename -> abs thumb path on disk (opt-in)
   const genStatus = document.getElementById('gen-status');
   const submitBtn = document.getElementById('submit-btn');
   const tagsInput = document.getElementById('tags');
@@ -865,8 +868,10 @@
       // Xóa file trình duyệt nếu có để chuyển hoàn toàn sang chế độ thư mục gốc
       fileInput.value = '';
       localFiles = data.files || [];
+      rowLocalThumbPaths.clear();
       localFolderInput.value = data.folder || folder;
       if (btnClearFolder) btnClearFolder.style.display = '';
+      if (btnLoadFolderMeta) btnLoadFolderMeta.style.display = localFiles.length ? '' : 'none';
       if (localFolderBadge) {
         localFolderBadge.style.display = 'block';
         localFolderBadge.textContent = `✅ Đang dùng chế độ thư mục gốc (${localFiles.length} video) — đăng xong sẽ xóa thẳng file gốc trong: ${data.folder}`;
@@ -908,10 +913,80 @@
   if (btnScanFolder) {
     btnScanFolder.addEventListener('click', () => scanLocalFolder(localFolderInput.value));
   }
+  if (btnLoadFolderMeta) {
+    btnLoadFolderMeta.addEventListener('click', async () => {
+      if (!isLocalMode()) return;
+      const folder = (localFolderInput.value || '').trim();
+      if (!folder) return;
+      btnLoadFolderMeta.disabled = true;
+      btnLoadFolderMeta.textContent = '⏳ Đang đọc...';
+      try {
+        const res = await fetch('/api/local-folder/read-metadata', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            folder,
+            filenames: localFiles.map(lf => lf.filename),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Không đọc được dữ liệu trong thư mục.');
+        const titlesMap = data.titles || {};
+        const thumbsMap = data.thumbnails || {};
+        let titleCount = 0;
+        let thumbCount = 0;
+
+        Array.from(videoList.querySelectorAll('.video-row')).forEach(row => {
+          const fname = row.dataset.filename;
+          if (titlesMap[fname]) {
+            const inp = row.querySelector('.vr-title');
+            if (inp) {
+              inp.value = titlesMap[fname];
+              inp.dispatchEvent(new Event('input'));
+              titleCount += 1;
+            }
+          }
+          if (thumbsMap[fname]) {
+            rowLocalThumbPaths.set(fname, thumbsMap[fname]);
+            const mini = row.querySelector('.vr-thumb-mini');
+            if (mini) {
+              mini.src = '/api/local-folder/thumb-file?path=' + encodeURIComponent(thumbsMap[fname]);
+              mini.style.display = 'inline-block';
+            }
+            thumbCount += 1;
+          }
+        });
+
+        if (thumbCount > 0) {
+          const customRadio = document.getElementById('tm-custom');
+          if (customRadio) {
+            customRadio.checked = true;
+            syncThumbnailPanels();
+          }
+        }
+        const srcNote = (data.sources && data.sources.length)
+          ? ` (từ ${data.sources.join(', ')})`
+          : '';
+        if (titleCount || thumbCount) {
+          genStatus.textContent = `✅ Đã nạp ${titleCount} tiêu đề${srcNote} và ${thumbCount} ảnh bìa sẵn trong thư mục.`;
+          scheduleSave();
+        } else {
+          genStatus.textContent = 'ℹ️ Không tìm thấy titles.txt, manifest*.json hay ảnh *_thumb.* khớp tên video trong thư mục này.';
+        }
+      } catch (err) {
+        genStatus.textContent = '❌ ' + err.message;
+      } finally {
+        btnLoadFolderMeta.disabled = false;
+        btnLoadFolderMeta.textContent = '📄 Lấy title & thumb sẵn trong thư mục';
+      }
+    });
+  }
   if (btnClearFolder) {
     btnClearFolder.addEventListener('click', () => {
       localFiles = [];
+      rowLocalThumbPaths.clear();
       btnClearFolder.style.display = 'none';
+      if (btnLoadFolderMeta) btnLoadFolderMeta.style.display = 'none';
       if (localFolderBadge) localFolderBadge.style.display = 'none';
       renderList();
       genStatus.textContent = '';
@@ -2592,6 +2667,8 @@
         fd.append('local_paths', row.dataset.localPath || '');
         fd.append('titles', row.querySelector('.vr-title')?.value || '');
         fd.append('schedules', row.querySelector('.vr-schedule')?.value || '');
+        const localThumb = rowLocalThumbPaths.get(row.dataset.filename) || '';
+        fd.append('local_thumb_paths', thumbMode === 'custom' ? localThumb : '');
         if (thumbMode === 'custom') {
           const rtf = rowThumbFiles.get(row.dataset.filename);
           if (rtf) fd.append(`thumb_${idx}`, rtf);

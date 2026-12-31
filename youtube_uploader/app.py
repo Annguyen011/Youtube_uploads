@@ -562,6 +562,8 @@ def _handle_upload_form():
         shared_thumb_path = os.path.join(tdir, tname)
         shared_thumb_file.save(shared_thumb_path)
 
+    local_thumb_paths = request.form.getlist("local_thumb_paths")
+
     def _save_row_thumb(idx: int):
         if thumbnail_mode != "custom":
             return None
@@ -572,6 +574,10 @@ def _handle_upload_form():
             tpath = os.path.join(tdir, tname)
             tf.save(tpath)
             return tpath
+        if idx < len(local_thumb_paths):
+            ltp = (local_thumb_paths[idx] or "").strip()
+            if ltp and not is_cloud_mode() and os.path.isfile(ltp) and allowed_thumb(os.path.basename(ltp)):
+                return os.path.abspath(ltp)
         return None
 
     items = []
@@ -1106,6 +1112,224 @@ def api_local_folder_scan():
 
 _LOCAL_THUMB_CACHE = {}
 _LOCAL_THUMB_LOCK = threading.Lock()
+
+
+def _parse_folder_metadata(folder: str, video_filenames: list) -> dict:
+    """Đọc tùy chọn tiêu đề & ảnh bìa sẵn có trong thư mục (titles.txt, manifest*.json, *_thumb.*)."""
+    import re
+
+    stems = {fn: os.path.splitext(fn)[0] for fn in video_filenames}
+    stem_to_fn = {st.lower(): fn for fn, st in stems.items()}
+    fn_lower_to_fn = {fn.lower(): fn for fn in video_filenames}
+
+    titles_map = {}
+    thumbs_map = {}
+    sources = []
+
+    def _match_video(key: str):
+        k = (key or "").strip().strip("[]():=-|").strip()
+        if not k:
+            return None
+        kl = os.path.basename(k).lower()
+        if kl in fn_lower_to_fn:
+            return fn_lower_to_fn[kl]
+        ks = os.path.splitext(kl)[0]
+        if ks in stem_to_fn:
+            return stem_to_fn[ks]
+        for st_low, orig_fn in stem_to_fn.items():
+            if st_low and (st_low in kl or kl in st_low):
+                return orig_fn
+        return None
+
+    # 1. Đọc manifest*.json / metadata*.json (VD: manifest_finish.json)
+    try:
+        json_files = sorted(
+            e.path for e in os.scandir(folder)
+            if e.is_file() and e.name.lower().endswith(".json")
+            and any(k in e.name.lower() for k in ("manifest", "meta", "title"))
+        )
+    except OSError:
+        json_files = []
+
+    def _walk_json(obj):
+        if isinstance(obj, dict):
+            # Trường hợp dict là map { "short_3_1.mp4": "Tiêu đề..." }
+            for k, v in obj.items():
+                if isinstance(v, str) and len(v.strip()) >= 3:
+                    matched = _match_video(k)
+                    if matched and matched not in titles_map and not v.lower().endswith((".mp4", ".png", ".jpg", ".jpeg", ".webp")):
+                        titles_map[matched] = v.strip()
+            # Trường hợp dict là 1 item { "file": "...", "title": "...", "thumbnail": "..." }
+            file_ref = (
+                obj.get("filename") or obj.get("file") or obj.get("video")
+                or obj.get("video_file") or obj.get("output") or obj.get("path") or ""
+            )
+            title_val = obj.get("title") or obj.get("youtube_title") or ""
+            thumb_val = obj.get("thumbnail") or obj.get("thumb") or obj.get("thumbnail_file") or ""
+            if isinstance(file_ref, str) and file_ref:
+                matched = _match_video(file_ref)
+                if matched:
+                    if isinstance(title_val, str) and title_val.strip() and matched not in titles_map:
+                        titles_map[matched] = title_val.strip()
+                    if isinstance(thumb_val, str) and thumb_val.strip() and matched not in thumbs_map:
+                        cand = thumb_val if os.path.isabs(thumb_val) else os.path.join(folder, thumb_val)
+                        if os.path.isfile(cand) and allowed_thumb(os.path.basename(cand)):
+                            thumbs_map[matched] = os.path.abspath(cand)
+            for v in obj.values():
+                if isinstance(v, (dict, list)):
+                    _walk_json(v)
+        elif isinstance(obj, list):
+            for it in obj:
+                if isinstance(it, (dict, list)):
+                    _walk_json(it)
+
+    for jf in json_files:
+        try:
+            with open(jf, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            before = len(titles_map)
+            _walk_json(data)
+            if len(titles_map) > before:
+                sources.append(os.path.basename(jf))
+        except (OSError, json.JSONDecodeError):
+            continue
+
+    # 2. Đọc file .txt riêng từng video (VD: short_3_1.txt)
+    for fn, st in stems.items():
+        if fn in titles_map:
+            continue
+        sidecar = os.path.join(folder, f"{st}.txt")
+        if os.path.isfile(sidecar):
+            try:
+                first_line = next((ln.strip() for ln in open(sidecar, encoding="utf-8") if ln.strip()), "")
+                if first_line:
+                    titles_map[fn] = first_line
+                    if f"{st}.txt" not in sources:
+                        sources.append(f"{st}.txt")
+            except OSError:
+                pass
+
+    # 3. Đọc titles.txt / title.txt trong thư mục
+    for tname in ("titles.txt", "title.txt"):
+        tpath = os.path.join(folder, tname)
+        if not os.path.isfile(tpath):
+            continue
+        try:
+            raw_lines = [ln.strip() for ln in open(tpath, encoding="utf-8").read().splitlines()]
+        except OSError:
+            continue
+        before = len(titles_map)
+        current_video = None
+        unmatched_lines = []
+        for ln in raw_lines:
+            if not ln or ln.startswith("#") or set(ln) <= {"-", "=", "_", "*"}:
+                continue
+            # Dạng header "[short_3_1.mp4]" hoặc "=== short_3_1 ==="
+            m_hdr = re.match(r"^[\[\(=\s]*([A-Za-z0-9_.-]+(?:\.mp4|\.mov|\.mkv)?)[\]\)=\s:]*$", ln)
+            if m_hdr:
+                mv = _match_video(m_hdr.group(1))
+                if mv:
+                    current_video = mv
+                    continue
+            # Dạng "short_3_1.mp4: Tiêu đề" hoặc "short_3_1 | Tiêu đề" hoặc "short_3_1 = Tiêu đề"
+            m_kv = re.match(r"^([^:|=\t]{2,64})\s*[:|=]\s*(.+)$", ln)
+            if m_kv:
+                mv = _match_video(m_kv.group(1))
+                if mv:
+                    val = m_kv.group(2).strip()
+                    if val and mv not in titles_map:
+                        titles_map[mv] = val
+                    current_video = None
+                    continue
+            if current_video and current_video not in titles_map:
+                # Dòng nội dung ngay dưới header video
+                cleaned = re.sub(r"^(?:title|tiêu đề)\s*[:=-]\s*", "", ln, flags=re.IGNORECASE).strip()
+                if cleaned:
+                    titles_map[current_video] = cleaned
+                    current_video = None
+                    continue
+            # Dòng văn bản thường (bỏ số thứ tự đầu dòng nếu có)
+            plain = re.sub(r"^\d+[.)]\s*", "", ln).strip()
+            if plain:
+                unmatched_lines.append(plain)
+
+        # Fallback nếu titles.txt chỉ là danh sách dòng thuần theo đúng thứ tự file
+        if len(titles_map) == before and unmatched_lines:
+            remaining = [fn for fn in video_filenames if fn not in titles_map]
+            for fn, txt in zip(remaining, unmatched_lines):
+                titles_map[fn] = txt
+
+        if len(titles_map) > before:
+            sources.append(tname)
+
+    # 4. Tìm ảnh bìa khớp sẵn trong thư mục (short_3_1_thumb.png, thumbnail_upload.jpg, thumbnail.png...)
+    try:
+        img_files = [
+            e.name for e in os.scandir(folder)
+            if e.is_file() and allowed_thumb(e.name)
+        ]
+    except OSError:
+        img_files = []
+    img_lower = {name.lower(): os.path.abspath(os.path.join(folder, name)) for name in img_files}
+
+    # Ảnh chung ưu tiên cho video long (thumbnail_upload.jpg > thumbnail.png > thumbnail.jpg)
+    default_long_thumb = None
+    for cand in ("thumbnail_upload.jpg", "thumbnail_upload.png", "thumbnail.png", "thumbnail.jpg", "thumbnail.jpeg", "thumbnail.webp"):
+        if cand in img_lower:
+            default_long_thumb = img_lower[cand]
+            break
+
+    for fn, st in stems.items():
+        if fn in thumbs_map:
+            continue
+        st_l = st.lower()
+        found = None
+        for suffix in ("_thumb", "-thumb", "_thumbnail", ""):
+            for ext in (".png", ".jpg", ".jpeg", ".webp"):
+                key = f"{st_l}{suffix}{ext}"
+                if key in img_lower:
+                    found = img_lower[key]
+                    break
+            if found:
+                break
+        if not found and default_long_thumb and st_l.startswith("long"):
+            found = default_long_thumb
+        if found:
+            thumbs_map[fn] = found
+
+    return {
+        "titles": {fn: ai_engine.clean_title(t) for fn, t in titles_map.items()},
+        "thumbnails": thumbs_map,
+        "sources": sources,
+    }
+
+
+@app.route("/api/local-folder/read-metadata", methods=["POST"])
+def api_local_folder_read_metadata():
+    """Đọc tùy chọn tiêu đề (titles.txt / manifest*.json) & ảnh bìa sẵn trong thư mục."""
+    if is_cloud_mode():
+        return jsonify({"ok": False, "error": "Chỉ hỗ trợ khi chạy local."}), 403
+    payload = request.get_json(silent=True) or {}
+    folder = os.path.expanduser((payload.get("folder") or "").strip())
+    filenames = [str(f) for f in (payload.get("filenames") or []) if f]
+    if not folder or not os.path.isdir(folder):
+        return jsonify({"ok": False, "error": "Thư mục không tồn tại."}), 400
+    if not filenames:
+        return jsonify({"ok": False, "error": "Chưa có video nào trong danh sách."}), 400
+
+    meta = _parse_folder_metadata(folder, filenames)
+    return jsonify({"ok": True, **meta})
+
+
+@app.route("/api/local-folder/thumb-file")
+def api_local_folder_thumb_file():
+    """Trả về ảnh thumbnail sẵn có trong thư mục máy để xem trước trên trang Upload."""
+    if is_cloud_mode():
+        return jsonify({"ok": False, "error": "Chỉ hỗ trợ khi chạy local."}), 403
+    path = (request.args.get("path") or "").strip()
+    if not path or not os.path.isfile(path) or not allowed_thumb(os.path.basename(path)):
+        return jsonify({"ok": False, "error": "Không tìm thấy ảnh thumbnail."}), 404
+    return send_from_directory(os.path.dirname(os.path.abspath(path)), os.path.basename(path))
 
 
 @app.route("/api/local-folder/thumb")
