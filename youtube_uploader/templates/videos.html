@@ -17,7 +17,7 @@
   {% if duplicate_count is defined and duplicate_count > 0 %}
   <div class="tip-box" id="dup-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:12px 0;border-left:3px solid var(--warn);">
     <span>
-      ⚠️ Phát hiện <strong>{{ duplicate_count }} video bị trùng tiêu đề</strong> ({{ duplicate_groups }} nhóm).
+      ⚠️ Phát hiện <strong>{{ duplicate_count }} video bị trùng tiêu đề</strong> ({{ duplicate_groups }} nhóm, không tính <code>#hashtag</code>).
       Nên đổi lại để tránh bị giảm đề xuất trên YouTube.
     </span>
     <div style="display:inline-flex;gap:8px;flex-wrap:wrap;">

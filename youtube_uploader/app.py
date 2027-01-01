@@ -2,6 +2,7 @@
 import gzip
 import os
 import json
+import re
 import shutil
 import signal
 import subprocess
@@ -755,8 +756,13 @@ def batch_detail(batch_id: str):
     return render_template("batch.html", batch=batch)
 
 
+_HASHTAG_RE = re.compile(r"#[^\s#]+")
+
+
 def _norm_title_key(title: str) -> str:
-    return " ".join(str(title or "").lower().split())
+    """Chuẩn hóa phần tiêu đề chính để so trùng (bỏ qua mọi #hashtag vì hashtag trùng nhau là bình thường)."""
+    without_hashtags = _HASHTAG_RE.sub(" ", str(title or ""))
+    return " ".join(without_hashtags.lower().split())
 
 
 def _annotate_duplicate_titles(videos: list) -> tuple:
@@ -885,28 +891,35 @@ def api_video_update_title(video_id: str):
 
 def _generate_unique_rewrite(current_title: str, existing_keys: set,
                              index_hint: int = 2) -> str:
-    """Dùng AI viết lại 1 tiêu đề mới sắc sảo và bảo đảm KHÔNG trùng với existing_keys."""
+    """Dùng AI viết lại 1 tiêu đề mới sắc sảo và bảo đảm phần nội dung chính KHÔNG trùng existing_keys (hashtag có thể trùng)."""
     is_short = "#short" in current_title.lower()
+    hashtags = _HASHTAG_RE.findall(current_title)
+    core_title = " ".join(_HASHTAG_RE.sub(" ", current_title).split()) or current_title.strip()
     probe = {"kind": "short" if is_short else "long", "duration": 45 if is_short else 600, "aspect": "9:16" if is_short else "16:9"}
     avoid_hint = (
-        f"Tiêu đề hiện tại bị TRÙNG trên kênh: '{current_title}'. "
-        "Hãy viết lại theo góc nhìn/hook hoàn toàn KHÁC BIỆT, sắc sảo hơn, "
-        "KHÔNG được giống hoặc lặp lại nguyên văn tiêu đề cũ."
+        f"Tiêu đề hiện tại bị TRÙNG phần nội dung chính trên kênh: '{core_title}'. "
+        "Hãy viết lại phần tiêu đề chính theo góc nhìn/hook hoàn toàn KHÁC BIỆT, sắc sảo hơn, "
+        "KHÔNG được giống hoặc lặp lại nguyên văn tiêu đề cũ "
+        "(các #hashtag như #Shorts có thể giữ nguyên hoặc trùng nhau bình thường)."
     )
     titles, _ = ai_engine.suggest_titles_with_status(
-        probe, current_title, tags=[], description=avoid_hint,
+        probe, core_title, tags=[], description=avoid_hint,
         video_frames=None, trends=None,
     )
     for cand in ai_engine.rank_titles(titles, kind=probe["kind"]):
-        if _norm_title_key(cand) not in existing_keys:
+        key = _norm_title_key(cand)
+        if key and key not in existing_keys:
             return cand
-    # Fallback chắc chắn không trùng nếu AI trả về trùng hoặc đang offline
-    base = ai_engine.clean_title(current_title, limit=88)
+    # Fallback chắc chắn không trùng phần tiêu đề chính, vẫn giữ lại hashtag gốc
+    tag_suffix = (" " + " ".join(hashtags)) if hashtags else ""
+    max_core = max(20, 88 - len(tag_suffix))
+    base = ai_engine.clean_title(core_title, limit=max_core)
     for n in range(index_hint, index_hint + 50):
-        cand = ai_engine.clean_title(f"{base} (Phần {n})", limit=100)
-        if _norm_title_key(cand) not in existing_keys:
+        cand = ai_engine.clean_title(f"{base} (Phần {n}){tag_suffix}", limit=100)
+        key = _norm_title_key(cand)
+        if key and key not in existing_keys:
             return cand
-    return ai_engine.clean_title(f"{base} #{index_hint}", limit=100)
+    return ai_engine.clean_title(f"{base} - Bản {index_hint}{tag_suffix}", limit=100)
 
 
 @app.route("/api/videos/suggest-unique-title", methods=["POST"])
