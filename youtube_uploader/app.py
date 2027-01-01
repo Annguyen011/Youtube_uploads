@@ -2,6 +2,7 @@
 import gzip
 import os
 import json
+import queue
 import re
 import shutil
 import signal
@@ -9,7 +10,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -890,7 +891,7 @@ def api_video_update_title(video_id: str):
 
 
 def _generate_unique_rewrite(current_title: str, existing_keys: set,
-                             index_hint: int = 2) -> str:
+                             index_hint: int = 2, keys_lock=None) -> str:
     """Dùng AI viết lại 1 tiêu đề mới sắc sảo và bảo đảm phần nội dung chính KHÔNG trùng existing_keys (hashtag có thể trùng)."""
     is_short = "#short" in current_title.lower()
     hashtags = _HASHTAG_RE.findall(current_title)
@@ -906,20 +907,61 @@ def _generate_unique_rewrite(current_title: str, existing_keys: set,
         probe, core_title, tags=[], description=avoid_hint,
         video_frames=None, trends=None,
     )
-    for cand in ai_engine.rank_titles(titles, kind=probe["kind"]):
-        key = _norm_title_key(cand)
-        if key and key not in existing_keys:
-            return cand
+    ranked = ai_engine.rank_titles(titles, kind=probe["kind"])
+
+    def _try_claim(cand_title: str) -> Optional[str]:
+        key = _norm_title_key(cand_title)
+        if not key:
+            return None
+        if keys_lock is not None:
+            with keys_lock:
+                if key not in existing_keys:
+                    existing_keys.add(key)
+                    return cand_title
+            return None
+        if key not in existing_keys:
+            existing_keys.add(key)
+            return cand_title
+        return None
+
+    for cand in ranked:
+        claimed = _try_claim(cand)
+        if claimed:
+            return claimed
+
     # Fallback chắc chắn không trùng phần tiêu đề chính, vẫn giữ lại hashtag gốc
     tag_suffix = (" " + " ".join(hashtags)) if hashtags else ""
     max_core = max(20, 88 - len(tag_suffix))
     base = ai_engine.clean_title(core_title, limit=max_core)
-    for n in range(index_hint, index_hint + 50):
+    for n in range(index_hint, index_hint + 100):
         cand = ai_engine.clean_title(f"{base} (Phần {n}){tag_suffix}", limit=100)
-        key = _norm_title_key(cand)
-        if key and key not in existing_keys:
-            return cand
-    return ai_engine.clean_title(f"{base} - Bản {index_hint}{tag_suffix}", limit=100)
+        claimed = _try_claim(cand)
+        if claimed:
+            return claimed
+    fallback = ai_engine.clean_title(f"{base} - Bản {index_hint}{tag_suffix}", limit=100)
+    _try_claim(fallback)
+    return fallback
+
+
+def _collect_duplicate_tasks(videos: list) -> tuple:
+    """Gom nhóm video trùng (bỏ qua #hashtag), giữ video nhiều view nhất mỗi nhóm, trả về (tasks, existing_keys)."""
+    groups = {}
+    existing_keys = set()
+    for v in videos:
+        k = _norm_title_key(v.get("title", ""))
+        if not k:
+            continue
+        existing_keys.add(k)
+        groups.setdefault(k, []).append(v)
+
+    tasks = []
+    for _, items in groups.items():
+        if len(items) < 2:
+            continue
+        items_sorted = sorted(items, key=lambda x: (-int(x.get("views") or 0), x.get("time") or ""))
+        for idx, vid_item in enumerate(items_sorted[1:], start=2):
+            tasks.append((vid_item, idx))
+    return tasks, existing_keys
 
 
 @app.route("/api/videos/suggest-unique-title", methods=["POST"])
@@ -942,7 +984,7 @@ def api_video_suggest_unique_title():
 
 @app.route("/api/videos/fix-duplicates", methods=["POST"])
 def api_videos_fix_duplicates():
-    """Tự động đổi tiêu đề cho tất cả video bị trùng (giữ lại video có nhiều view nhất mỗi nhóm)."""
+    """Tự động đổi tiêu đề đa luồng cho tất cả video bị trùng (giữ lại video có nhiều view nhất mỗi nhóm)."""
     if not yt_upload.is_authenticated():
         return jsonify({"ok": False, "error": "Chưa kết nối YouTube."}), 401
     try:
@@ -950,33 +992,34 @@ def api_videos_fix_duplicates():
     except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
         return jsonify({"ok": False, "error": str(exc)}), 400
 
-    groups = {}
-    existing_keys = set()
-    for v in videos:
-        k = _norm_title_key(v.get("title", ""))
-        if not k:
-            continue
-        existing_keys.add(k)
-        groups.setdefault(k, []).append(v)
+    tasks, existing_keys = _collect_duplicate_tasks(videos)
+    if not tasks:
+        return jsonify({"ok": True, "updated_count": 0, "updated": [], "errors": []})
 
+    keys_lock = threading.Lock()
     updated_items = []
     errors = []
-    for k, items in groups.items():
-        if len(items) < 2:
-            continue
-        # Giữ nguyên video có nhiều lượt xem nhất (nếu bằng nhau thì giữ video cũ hơn)
-        items_sorted = sorted(items, key=lambda x: (-int(x.get("views") or 0), x.get("time") or ""))
-        for idx, vid_item in enumerate(items_sorted[1:], start=2):
-            new_title = _generate_unique_rewrite(vid_item["title"], existing_keys, index_hint=idx)
+
+    def _run_one(task):
+        vid_item, idx = task
+        new_title = _generate_unique_rewrite(
+            vid_item["title"], existing_keys, index_hint=idx, keys_lock=keys_lock
+        )
+        saved_title = yt_upload.update_video_title(vid_item["id"], new_title)
+        return {
+            "id": vid_item["id"],
+            "old_title": vid_item["title"],
+            "new_title": saved_title,
+        }
+
+    workers = min(6, max(1, len(tasks)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        future_map = {pool.submit(_run_one, t): t for t in tasks}
+        for fut in as_completed(future_map):
+            vid_item, _ = future_map[fut]
             try:
-                saved_title = yt_upload.update_video_title(vid_item["id"], new_title)
-                existing_keys.add(_norm_title_key(saved_title))
-                updated_items.append({
-                    "id": vid_item["id"],
-                    "old_title": vid_item["title"],
-                    "new_title": saved_title,
-                })
-            except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
+                updated_items.append(fut.result())
+            except Exception as exc:  # noqa: BLE001
                 errors.append(f"{vid_item['title']}: {exc}")
 
     return jsonify({
@@ -985,6 +1028,121 @@ def api_videos_fix_duplicates():
         "updated": updated_items,
         "errors": errors,
     })
+
+
+@app.route("/api/videos/fix-duplicates/stream", methods=["POST"])
+def api_videos_fix_duplicates_stream():
+    """Chạy đa luồng AI tạo lại tiêu đề & cập nhật trực tiếp lên YouTube, stream tiến độ theo thời gian thực (NDJSON)."""
+    if not yt_upload.is_authenticated():
+        return jsonify({"ok": False, "error": "Chưa kết nối YouTube."}), 401
+    try:
+        videos = yt_upload.list_channel_videos(limit=None, include_private=True)
+    except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+    tasks, existing_keys = _collect_duplicate_tasks(videos)
+    total = len(tasks)
+    workers = min(6, max(1, total))
+
+    def _event_stream():
+        t0 = time.monotonic()
+        yield json.dumps({
+            "type": "start",
+            "total": total,
+            "workers": workers,
+        }, ensure_ascii=False) + "\n"
+
+        if total == 0:
+            yield json.dumps({
+                "type": "done",
+                "total": 0,
+                "updated_count": 0,
+                "error_count": 0,
+                "elapsed": 0.0,
+            }, ensure_ascii=False) + "\n"
+            return
+
+        ev_queue = queue.Queue()
+        keys_lock = threading.Lock()
+        state_lock = threading.Lock()
+        state = {"done": 0, "updated": 0, "errors": 0}
+
+        def _worker(vid_item, idx):
+            ev_queue.put({
+                "type": "working",
+                "id": vid_item["id"],
+                "old_title": vid_item["title"],
+            })
+            try:
+                new_title = _generate_unique_rewrite(
+                    vid_item["title"], existing_keys, index_hint=idx, keys_lock=keys_lock
+                )
+                saved_title = yt_upload.update_video_title(vid_item["id"], new_title)
+                with state_lock:
+                    state["done"] += 1
+                    state["updated"] += 1
+                    snap = dict(state)
+                ev_queue.put({
+                    "type": "updated",
+                    "id": vid_item["id"],
+                    "old_title": vid_item["title"],
+                    "new_title": saved_title,
+                    "done": snap["done"],
+                    "total": total,
+                    "updated_count": snap["updated"],
+                    "error_count": snap["errors"],
+                })
+            except Exception as exc:  # noqa: BLE001
+                with state_lock:
+                    state["done"] += 1
+                    state["errors"] += 1
+                    snap = dict(state)
+                ev_queue.put({
+                    "type": "error",
+                    "id": vid_item["id"],
+                    "old_title": vid_item["title"],
+                    "error": str(exc),
+                    "done": snap["done"],
+                    "total": total,
+                    "updated_count": snap["updated"],
+                    "error_count": snap["errors"],
+                })
+
+        def _coordinator():
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = [pool.submit(_worker, vid_item, idx) for vid_item, idx in tasks]
+                for fut in as_completed(futs):
+                    try:
+                        fut.result()
+                    except Exception:  # noqa: BLE001
+                        pass
+            ev_queue.put(None)
+
+        bg = threading.Thread(target=_coordinator, daemon=True)
+        bg.start()
+
+        while True:
+            item = ev_queue.get()
+            if item is None:
+                break
+            yield json.dumps(item, ensure_ascii=False) + "\n"
+
+        yield json.dumps({
+            "type": "done",
+            "total": total,
+            "updated_count": state["updated"],
+            "error_count": state["errors"],
+            "elapsed": round(time.monotonic() - t0, 1),
+        }, ensure_ascii=False) + "\n"
+
+    return Response(
+        stream_with_context(_event_stream()),
+        mimetype="application/x-ndjson",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @app.route("/cleanup-uploads", methods=["POST"])

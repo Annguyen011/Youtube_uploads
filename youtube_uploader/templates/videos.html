@@ -22,7 +22,21 @@
     </span>
     <div style="display:inline-flex;gap:8px;flex-wrap:wrap;">
       <button type="button" id="btn-filter-dup-quick" class="btn btn-outline btn-sm">🔎 Xem các video trùng</button>
-      <button type="button" id="btn-fix-all-dups" class="btn btn-primary btn-sm">✨ AI tự đổi hết tiêu đề bị lặp</button>
+      <button type="button" id="btn-fix-all-dups" class="btn btn-primary btn-sm">⚡ AI đa luồng đổi hết & lưu lên YT</button>
+    </div>
+  </div>
+  <div class="card" id="dup-progress-panel" style="display:none;margin:12px 0;padding:14px 16px;border:1px solid var(--border);">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+      <strong id="dup-progress-title">⚡ Đang khởi tạo xử lý đa luồng...</strong>
+      <span id="dup-progress-meta" class="muted small" style="font-family:var(--font-mono);">0/0 (0%) • 0.0s</span>
+    </div>
+    <div style="height:10px;border-radius:999px;background:var(--surface-2, rgba(148,163,184,0.18));overflow:hidden;margin-bottom:10px;">
+      <div id="dup-progress-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#ef4444,#f59e0b,#22c55e);transition:width .25s ease;"></div>
+    </div>
+    <div id="dup-progress-log" style="max-height:220px;overflow-y:auto;font-size:12.5px;display:flex;flex-direction:column;gap:5px;"></div>
+    <div id="dup-progress-actions" style="display:none;margin-top:10px;gap:8px;align-items:center;">
+      <a class="btn btn-primary btn-sm" href="{{ url_for('channel_videos_page', refresh=1) }}">🔄 Tải lại danh sách mới nhất</a>
+      <button type="button" id="btn-close-dup-panel" class="btn btn-outline btn-sm">Đóng bảng tiến độ</button>
     </div>
   </div>
   {% endif %}
@@ -290,26 +304,149 @@
       }
     });
 
-    // 1-click AI tự đổi hết các tiêu đề bị trùng
+    // 1-click AI đa luồng tự đổi hết các tiêu đề bị trùng & cập nhật trực tiếp lên YouTube + hiển thị tiến độ realtime
     if (btnFixAllDups) {
+      const panel = document.getElementById('dup-progress-panel');
+      const pTitle = document.getElementById('dup-progress-title');
+      const pMeta = document.getElementById('dup-progress-meta');
+      const pBar = document.getElementById('dup-progress-bar');
+      const pLog = document.getElementById('dup-progress-log');
+      const pActions = document.getElementById('dup-progress-actions');
+      const closeBtn = document.getElementById('btn-close-dup-panel');
+      const dupTab = document.getElementById('tab-filter-dup');
+
+      if (closeBtn && panel) {
+        closeBtn.addEventListener('click', () => { panel.style.display = 'none'; });
+      }
+
+      function appendLog(html, tone) {
+        if (!pLog) return;
+        const item = document.createElement('div');
+        item.style.padding = '6px 10px';
+        item.style.borderRadius = '8px';
+        item.style.lineHeight = '1.4';
+        if (tone === 'ok') {
+          item.style.background = 'rgba(34,197,94,0.12)';
+          item.style.borderLeft = '3px solid #22c55e';
+        } else if (tone === 'err') {
+          item.style.background = 'rgba(239,68,68,0.12)';
+          item.style.borderLeft = '3px solid #ef4444';
+        } else {
+          item.style.background = 'rgba(148,163,184,0.10)';
+          item.style.borderLeft = '3px solid #64748b';
+        }
+        item.innerHTML = html;
+        pLog.prepend(item);
+      }
+
+      function escHtml(s) {
+        return String(s || '').replace(/[&<>"']/g, c => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+      }
+
       btnFixAllDups.addEventListener('click', async () => {
-        if (!confirm('AI sẽ giữ nguyên 1 video (nhiều view nhất) trong mỗi nhóm trùng và tự đổi tiêu đề mới không trùng cho các video còn lại trực tiếp trên YouTube. Tiếp tục?')) {
+        if (!confirm('AI sẽ chạy đa luồng: giữ nguyên 1 video (nhiều view nhất) trong mỗi nhóm trùng và tự tạo tiêu đề mới + lưu trực tiếp lên YouTube cho các video còn lại. Tiếp tục?')) {
           return;
         }
         btnFixAllDups.disabled = true;
-        btnFixAllDups.textContent = '⏳ AI đang đổi tiêu đề...';
+        btnFixAllDups.textContent = '⚡ Đang chạy đa luồng...';
+        if (panel) panel.style.display = 'block';
+        if (pLog) pLog.innerHTML = '';
+        if (pActions) pActions.style.display = 'none';
+        if (pBar) pBar.style.width = '4%';
+        if (pTitle) pTitle.textContent = '⚡ Đang tải danh sách và khởi chạy đa luồng...';
+
+        const startedAt = Date.now();
+        let lastDone = 0;
+        let lastTotal = 0;
+        const timer = setInterval(() => {
+          const sec = ((Date.now() - startedAt) / 1000).toFixed(1);
+          const pct = lastTotal > 0 ? Math.round((lastDone / lastTotal) * 100) : 0;
+          if (pMeta) pMeta.textContent = `${lastDone}/${lastTotal} (${pct}%) • ${sec}s`;
+        }, 200);
+
         try {
-          const res = await fetch('/api/videos/fix-duplicates', { method: 'POST' });
-          const data = await res.json();
-          if (!res.ok || !data.ok) throw new Error(data.error || 'Lỗi khi đổi tiêu đề tự động.');
-          const msg = `✅ Đã đổi thành công ${data.updated_count} tiêu đề bị trùng trên YouTube!`
-            + (data.errors && data.errors.length ? ` (${data.errors.length} lỗi)` : '');
-          if (window.showToast) window.showToast(msg, 'success');
-          setTimeout(() => window.location.href = '/videos?refresh=1', 900);
+          const res = await fetch('/api/videos/fix-duplicates/stream', { method: 'POST' });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.error || 'Lỗi khi chạy đổi tiêu đề tự động.');
+          }
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let buf = '';
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split('\n');
+            buf = lines.pop();
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed) continue;
+              let ev;
+              try { ev = JSON.parse(trimmed); } catch (_) { continue; }
+
+              if (ev.type === 'start') {
+                lastTotal = ev.total || 0;
+                if (pTitle) pTitle.textContent = `⚡ Đang chạy song song ${ev.workers || 1} luồng cho ${lastTotal} video bị trùng...`;
+                appendLog(`🚀 Bắt đầu xử lý <strong>${lastTotal}</strong> video bị trùng bằng <strong>${ev.workers || 1} luồng song song</strong> (bỏ qua #hashtag).`, 'info');
+              } else if (ev.type === 'working') {
+                appendLog(`🤖 Đang tạo tiêu đề AI & lưu lên YouTube: <em>${escHtml(ev.old_title)}</em>`, 'info');
+              } else if (ev.type === 'updated') {
+                lastDone = ev.done || lastDone + 1;
+                const pct = lastTotal > 0 ? Math.round((lastDone / lastTotal) * 100) : 100;
+                if (pBar) pBar.style.width = pct + '%';
+                appendLog(
+                  `✅ <strong>[${lastDone}/${lastTotal}]</strong> <span class="muted">${escHtml(ev.old_title)}</span> → <strong>${escHtml(ev.new_title)}</strong> <span class="muted">(đã lưu lên YouTube)</span>`,
+                  'ok'
+                );
+                // Cập nhật trực tiếp dòng video trên bảng ngay lập tức
+                const row = rows.find(r => r.dataset.id === ev.id);
+                if (row) {
+                  const link = row.querySelector('.vid-title-link');
+                  const inp = row.querySelector('.vid-edit-input');
+                  const badge = row.querySelector('.vid-dup-badge');
+                  if (link) link.textContent = ev.new_title;
+                  if (inp) inp.value = ev.new_title;
+                  row.dataset.title = (ev.new_title || '').toLowerCase();
+                  row.dataset.duplicate = '0';
+                  if (badge) badge.remove();
+                }
+                if (dupTab) {
+                  const rem = rows.filter(r => r.dataset.duplicate === '1').length;
+                  dupTab.textContent = `⚠️ Trùng tiêu đề (${rem})`;
+                }
+              } else if (ev.type === 'error') {
+                lastDone = ev.done || lastDone + 1;
+                const pct = lastTotal > 0 ? Math.round((lastDone / lastTotal) * 100) : 100;
+                if (pBar) pBar.style.width = pct + '%';
+                appendLog(`❌ <strong>[${lastDone}/${lastTotal}]</strong> ${escHtml(ev.old_title)} — ${escHtml(ev.error)}`, 'err');
+              } else if (ev.type === 'done') {
+                if (pBar) pBar.style.width = '100%';
+                const sec = ev.elapsed != null ? ev.elapsed : ((Date.now() - startedAt) / 1000).toFixed(1);
+                if (pTitle) {
+                  pTitle.textContent = `🎉 Hoàn tất! Đã cập nhật ${ev.updated_count}/${ev.total} video lên YouTube trong ${sec}s`
+                    + (ev.error_count ? ` (${ev.error_count} lỗi)` : '');
+                }
+                if (pMeta) pMeta.textContent = `${ev.total}/${ev.total} (100%) • ${sec}s`;
+                if (pActions) pActions.style.display = 'flex';
+                if (window.showToast) {
+                  window.showToast(`✅ Đã tự đổi xong ${ev.updated_count} tiêu đề trên YouTube trong ${sec}s!`, 'success');
+                }
+              }
+            }
+          }
         } catch (err) {
-          window.showToast ? window.showToast(err.message, 'error') : alert(err.message);
+          appendLog(`❌ Lỗi kết nối: ${escHtml(err.message)}`, 'err');
+          if (pTitle) pTitle.textContent = '❌ Có lỗi trong quá trình xử lý';
+          if (pActions) pActions.style.display = 'flex';
+          if (window.showToast) window.showToast(err.message, 'error');
+        } finally {
+          clearInterval(timer);
           btnFixAllDups.disabled = false;
-          btnFixAllDups.textContent = '✨ AI tự đổi hết tiêu đề bị lặp';
+          btnFixAllDups.textContent = '⚡ AI đa luồng đổi hết & lưu lên YT';
         }
       });
     }
