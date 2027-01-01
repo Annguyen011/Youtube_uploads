@@ -800,10 +800,12 @@ def channel_videos_page():
         error = None
     except (yt_upload.YouTubeError, yt_upload.HttpError) as exc:
         videos, error = [], str(exc)
+    quota_warning = yt_upload.get_last_videos_warning() if not error else None
     dup_videos, dup_groups = _annotate_duplicate_titles(videos)
     orphans, orphan_bytes = _scan_orphan_uploads()
     return render_template(
         "videos.html", videos=videos, error=error,
+        quota_warning=quota_warning,
         duplicate_count=dup_videos,
         duplicate_groups=dup_groups,
         orphan_count=len(orphans),
@@ -891,7 +893,8 @@ def api_video_update_title(video_id: str):
 
 
 def _generate_unique_rewrite(current_title: str, existing_keys: set,
-                             index_hint: int = 2, keys_lock=None) -> str:
+                             index_hint: int = 2, keys_lock=None,
+                             return_ai_flag: bool = False):
     """Dùng AI viết lại 1 tiêu đề mới sắc sảo và bảo đảm phần nội dung chính KHÔNG trùng existing_keys (hashtag có thể trùng)."""
     is_short = "#short" in current_title.lower()
     hashtags = _HASHTAG_RE.findall(current_title)
@@ -903,7 +906,7 @@ def _generate_unique_rewrite(current_title: str, existing_keys: set,
         "KHÔNG được giống hoặc lặp lại nguyên văn tiêu đề cũ "
         "(các #hashtag như #Shorts có thể giữ nguyên hoặc trùng nhau bình thường)."
     )
-    titles, _ = ai_engine.suggest_titles_with_status(
+    titles, ai_used = ai_engine.suggest_titles_with_status(
         probe, core_title, tags=[], description=avoid_hint,
         video_frames=None, trends=None,
     )
@@ -927,7 +930,7 @@ def _generate_unique_rewrite(current_title: str, existing_keys: set,
     for cand in ranked:
         claimed = _try_claim(cand)
         if claimed:
-            return claimed
+            return (claimed, bool(ai_used)) if return_ai_flag else claimed
 
     # Fallback chắc chắn không trùng phần tiêu đề chính, vẫn giữ lại hashtag gốc
     tag_suffix = (" " + " ".join(hashtags)) if hashtags else ""
@@ -937,10 +940,10 @@ def _generate_unique_rewrite(current_title: str, existing_keys: set,
         cand = ai_engine.clean_title(f"{base} (Phần {n}){tag_suffix}", limit=100)
         claimed = _try_claim(cand)
         if claimed:
-            return claimed
+            return (claimed, False) if return_ai_flag else claimed
     fallback = ai_engine.clean_title(f"{base} - Bản {index_hint}{tag_suffix}", limit=100)
     _try_claim(fallback)
-    return fallback
+    return (fallback, False) if return_ai_flag else fallback
 
 
 def _collect_duplicate_tasks(videos: list) -> tuple:
@@ -1042,7 +1045,8 @@ def api_videos_fix_duplicates_stream():
 
     tasks, existing_keys = _collect_duplicate_tasks(videos)
     total = len(tasks)
-    workers = min(6, max(1, total))
+    # 3 luồng song song: nhanh gấp ~3 lần mà không bị chặn RPM (429) từ AI miễn phí & YouTube API
+    workers = min(3, max(1, total))
 
     def _event_stream():
         t0 = time.monotonic()
@@ -1065,18 +1069,24 @@ def api_videos_fix_duplicates_stream():
         ev_queue = queue.Queue()
         keys_lock = threading.Lock()
         state_lock = threading.Lock()
-        state = {"done": 0, "updated": 0, "errors": 0}
+        stop_event = threading.Event()
+        state = {"done": 0, "updated": 0, "errors": 0, "quota_stopped": False}
 
         def _worker(vid_item, idx):
+            if stop_event.is_set():
+                return
             ev_queue.put({
                 "type": "working",
                 "id": vid_item["id"],
                 "old_title": vid_item["title"],
             })
             try:
-                new_title = _generate_unique_rewrite(
-                    vid_item["title"], existing_keys, index_hint=idx, keys_lock=keys_lock
+                new_title, ai_used = _generate_unique_rewrite(
+                    vid_item["title"], existing_keys, index_hint=idx,
+                    keys_lock=keys_lock, return_ai_flag=True,
                 )
+                if stop_event.is_set():
+                    return
                 saved_title = yt_upload.update_video_title(vid_item["id"], new_title)
                 with state_lock:
                     state["done"] += 1
@@ -1087,11 +1097,29 @@ def api_videos_fix_duplicates_stream():
                     "id": vid_item["id"],
                     "old_title": vid_item["title"],
                     "new_title": saved_title,
+                    "ai_used": ai_used,
                     "done": snap["done"],
                     "total": total,
                     "updated_count": snap["updated"],
                     "error_count": snap["errors"],
                 })
+            except yt_upload.QuotaExceededError as exc:
+                first_stop = not stop_event.is_set()
+                stop_event.set()
+                with state_lock:
+                    state["done"] += 1
+                    state["errors"] += 1
+                    state["quota_stopped"] = True
+                    snap = dict(state)
+                if first_stop:
+                    ev_queue.put({
+                        "type": "quota_exceeded",
+                        "message": str(exc),
+                        "done": snap["done"],
+                        "total": total,
+                        "updated_count": snap["updated"],
+                        "error_count": snap["errors"],
+                    })
             except Exception as exc:  # noqa: BLE001
                 with state_lock:
                     state["done"] += 1
@@ -1132,6 +1160,7 @@ def api_videos_fix_duplicates_stream():
             "total": total,
             "updated_count": state["updated"],
             "error_count": state["errors"],
+            "quota_stopped": state["quota_stopped"],
             "elapsed": round(time.monotonic() - t0, 1),
         }, ensure_ascii=False) + "\n"
 

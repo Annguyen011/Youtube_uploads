@@ -449,7 +449,12 @@ def write_ai_config(provider: str, api_key: str, prompt: str = None,
     import os
     os.makedirs(config.CONFIG_DIR, exist_ok=True)
     current = read_ai_config()
-    data = {"provider": provider, "api_key": api_key}
+    provider_keys = dict(current.get("provider_keys") or {})
+    if current.get("provider") and current.get("api_key"):
+        provider_keys.setdefault(current["provider"], current["api_key"])
+    if provider and api_key:
+        provider_keys[provider] = api_key
+    data = {"provider": provider, "api_key": api_key, "provider_keys": provider_keys}
     if prompt is not None:
         data["prompt"] = prompt
     elif "prompt" in current:
@@ -1033,21 +1038,78 @@ def _add_trend_context(user: str, trends) -> str:
     )
 
 
-def _call_provider_text(provider, api_key, system, user,
-                        video_frames=None, model_override: str = None,
-                        video_audio: bytes = None) -> list:
-    meta = dict(_provider_meta(provider))
-    cfg = read_ai_config()
-    chosen_model = (model_override or "").strip() or (
-        (cfg.get("model") or "").strip() if cfg.get("provider") == provider else ""
-    )
-    if chosen_model:
-        meta["model"] = chosen_model
+def _invoke_single_model(meta: dict, api_key: str, system: str, user: str,
+                         video_frames=None, video_audio: bytes = None) -> list:
     kind = meta.get("kind")
     if kind == "gemini":
         return _gemini(meta, api_key, system, user, video_frames, video_audio=video_audio)
     if kind == "openai":
         return _openai_compatible(meta, api_key, system, user)
+    return []
+
+
+def _call_provider_text(provider, api_key, system, user,
+                        video_frames=None, model_override: str = None,
+                        video_audio: bytes = None) -> list:
+    """Gọi AI provider; tự động chuyển model dự phòng cùng hãng hoặc provider dự phòng khác khi gặp 429/hết token."""
+    base_meta = _provider_meta(provider)
+    cfg = read_ai_config()
+    chosen_model = (model_override or "").strip() or (
+        (cfg.get("model") or "").strip() if cfg.get("provider") == provider else ""
+    ) or base_meta.get("model", "")
+
+    # Nếu gọi test đích danh 1 model thì không failover sang model khác
+    if model_override:
+        meta = dict(base_meta)
+        meta["model"] = chosen_model
+        return _invoke_single_model(meta, api_key, system, user, video_frames, video_audio=video_audio)
+
+    # Danh sách model dự phòng trong cùng provider (VD: gemini-2.5-flash -> gemini-2.5-flash-lite -> gemini-2.0-flash)
+    candidate_models = []
+    if chosen_model:
+        candidate_models.append(chosen_model)
+    for m_id, _ in (base_meta.get("models") or []):
+        if m_id and m_id not in candidate_models:
+            candidate_models.append(m_id)
+
+    last_exc = None
+    for m_id in candidate_models:
+        meta = dict(base_meta)
+        meta["model"] = m_id
+        try:
+            res = _invoke_single_model(meta, api_key, system, user, video_frames, video_audio=video_audio)
+            if res:
+                return res
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            # 429 (hết quota/RPM), 503 (quá tải), 402 (hết credit) -> thử model dự phòng tiếp theo
+            if exc.code in (429, 503, 502, 500, 402):
+                print(f"[AI] {provider}/{m_id} bị HTTP {exc.code}, tự chuyển model dự phòng...")
+                continue
+            raise
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            continue
+
+    # Nếu tất cả model của provider chính đều hết token -> tự thử các provider dự phòng đã lưu key
+    backup_keys = dict(cfg.get("provider_keys") or {})
+    for bk_provider, bk_key in backup_keys.items():
+        if not bk_key or bk_provider == provider or bk_provider == "heuristic":
+            continue
+        bk_meta = dict(_provider_meta(bk_provider))
+        if bk_meta.get("kind") == "heuristic":
+            continue
+        try:
+            res = _invoke_single_model(bk_meta, bk_key, system, user, video_frames, video_audio=video_audio)
+            if res:
+                print(f"[AI] Đã tự failover sang provider dự phòng: {bk_provider}")
+                return res
+        except Exception as exc:  # noqa: BLE001
+            last_exc = exc
+            continue
+
+    if last_exc:
+        raise last_exc
     return []
 
 

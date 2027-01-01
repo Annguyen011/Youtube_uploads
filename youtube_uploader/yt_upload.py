@@ -36,6 +36,33 @@ class UploadLimitExceeded(YouTubeError):
     """YouTube từ chối upload vì kênh đã chạm giới hạn."""
 
 
+class QuotaExceededError(YouTubeError):
+    """YouTube Data API v3 đã hết hạn mức (quota) miễn phí 10.000 điểm/ngày."""
+
+
+QUOTA_EXCEEDED_MSG = (
+    "YouTube Data API v3 đã hết hạn mức miễn phí hôm nay (10.000 điểm/ngày). "
+    "Hạn mức tự reset lúc 14:00–15:00 giờ Việt Nam (00:00 giờ Mỹ). "
+    "Bạn có thể đợi tới giờ reset hoặc đổi file client_secret.json sang một project Google Cloud khác."
+)
+
+
+def _is_quota_exceeded(exc) -> bool:
+    """Kiểm tra HttpError có phải lỗi quotaExceeded / dailyLimitExceeded từ YouTube API không."""
+    if not isinstance(exc, HttpError):
+        return False
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    if status != 403:
+        return False
+    raw = ""
+    try:
+        raw = (exc.content or b"").decode("utf-8", errors="ignore")
+    except Exception:  # noqa: BLE001
+        raw = str(exc)
+    low = (raw + " " + str(exc)).lower()
+    return ("quotaexceeded" in low) or ("dailylimitexceeded" in low) or ("exceeded your" in low and "quota" in low)
+
+
 def _safe_read_json(path):
     import json
     try:
@@ -264,7 +291,56 @@ _CHANNEL_CACHE_TTL = 60  # 60 giây
 
 _VIDEOS_CACHE = {}
 _VIDEOS_CACHE_LOCK = threading.Lock()
-_VIDEOS_CACHE_TTL = 60  # 60 giây
+_VIDEOS_CACHE_TTL = 180  # 3 phút (tiết kiệm quota YouTube API)
+_LAST_VIDEOS_WARNING = None
+
+
+def get_last_videos_warning():
+    """Trả về cảnh báo gần nhất khi list_channel_videos phải dùng cache dự phòng do hết quota."""
+    return _LAST_VIDEOS_WARNING
+
+
+def _videos_disk_cache_path() -> str:
+    reg = _read_accounts_registry()
+    active_id = _safe_account_id(reg.get("active_id") or "default")
+    return os.path.join(config.CONFIG_DIR, f"videos_cache_{active_id}.json")
+
+
+def _read_videos_disk_cache() -> list:
+    data = _safe_read_json(_videos_disk_cache_path())
+    if isinstance(data, dict) and isinstance(data.get("videos"), list):
+        return [dict(v) for v in data["videos"]]
+    return []
+
+
+def _write_videos_disk_cache(videos: list) -> None:
+    try:
+        os.makedirs(config.CONFIG_DIR, exist_ok=True)
+        path = _videos_disk_cache_path()
+        tmp = f"{path}.{threading.get_ident()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"ts": time.time(), "videos": videos}, f, ensure_ascii=False)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _update_cached_video_title(video_id: str, new_title: str) -> None:
+    """Cập nhật tiêu đề mới ngay trong cache RAM + đĩa (không tốn quota tải lại toàn bộ kênh)."""
+    with _VIDEOS_CACHE_LOCK:
+        for key, (ts, items) in list(_VIDEOS_CACHE.items()):
+            for v in items:
+                if v.get("id") == video_id:
+                    v["title"] = new_title
+    disk_videos = _read_videos_disk_cache()
+    if disk_videos:
+        changed = False
+        for v in disk_videos:
+            if v.get("id") == video_id:
+                v["title"] = new_title
+                changed = True
+        if changed:
+            _write_videos_disk_cache(disk_videos)
 
 
 def invalidate_caches() -> None:
@@ -406,6 +482,7 @@ def list_channel_videos(limit: int = 50, include_private: bool = False,
     """
     from datetime import datetime, timezone
 
+    global _LAST_VIDEOS_WARNING
     cache_key = (limit, bool(include_private))
     now_mono = time.monotonic()
     if not force_refresh:
@@ -415,9 +492,24 @@ def list_channel_videos(limit: int = 50, include_private: bool = False,
                 return [dict(v) for v in cached[1]]
 
     youtube = build_youtube()
-    resp = youtube.channels().list(
-        part="contentDetails", mine=True
-    ).execute()
+    try:
+        resp = youtube.channels().list(
+            part="contentDetails", mine=True
+        ).execute()
+    except HttpError as exc:
+        if _is_quota_exceeded(exc):
+            # Fallback về cache RAM hoặc cache đĩa để trang VIDEOS vẫn mở được thay vì trắng trang
+            with _VIDEOS_CACHE_LOCK:
+                stale = _VIDEOS_CACHE.get(cache_key)
+                if stale and stale[1]:
+                    _LAST_VIDEOS_WARNING = QUOTA_EXCEEDED_MSG
+                    return [dict(v) for v in stale[1]]
+            disk_cached = _read_videos_disk_cache()
+            if disk_cached:
+                _LAST_VIDEOS_WARNING = QUOTA_EXCEEDED_MSG
+                return disk_cached
+            raise QuotaExceededError(QUOTA_EXCEEDED_MSG) from exc
+        raise
     items = resp.get("items", [])
     if not items:
         return []
@@ -501,8 +593,11 @@ def list_channel_videos(limit: int = 50, include_private: bool = False,
 
     min_dt = datetime.min.replace(tzinfo=timezone.utc)
     videos.sort(key=lambda v: _parse_rfc3339(v["time"]) or min_dt)
+    _LAST_VIDEOS_WARNING = None
     with _VIDEOS_CACHE_LOCK:
         _VIDEOS_CACHE[cache_key] = (now_mono, [dict(v) for v in videos])
+    if limit is None or limit <= 0:
+        _write_videos_disk_cache(videos)
     return videos
 
 
@@ -546,9 +641,11 @@ def update_video_title(video_id: str, new_title: str) -> str:
             part="snippet",
             body={"id": video_id, "snippet": snippet},
         ).execute()
-        invalidate_caches()
+        _update_cached_video_title(video_id, cleaned)
         return cleaned
     except HttpError as exc:
+        if _is_quota_exceeded(exc):
+            raise QuotaExceededError(QUOTA_EXCEEDED_MSG) from exc
         status = getattr(exc.resp, "status", None)
         if status == 403:
             raise YouTubeError(
